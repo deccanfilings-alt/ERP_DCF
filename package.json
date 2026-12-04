@@ -1,0 +1,73 @@
+{
+  "name": "df-workspace",
+  "productName": "Deccan Filings Workspace",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Deccan Filings Workspace: the CRM and government portals side by side, with time logged per job.",
+  "author": "Deccan Filings",
+  "main": "dist/main/main.js",
+  "scripts": {
+    "build": "npm run clean && tsc -p tsconfig.main.json && tsc -p tsconfig.renderer.json && node scripts/copy-static.mjs",
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
+    "start": "npm run build && electron .",
+    "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit",
+    "lint": "eslint src test",
+    "test": "vitest run",
+    "dist": "npm run build && electron-builder --win nsis --publish never"
+  },
+  "build": {
+    "appId": "com.deccanfilings.workspace",
+    "productName": "Deccan Filings Workspace",
+    "artifactName": "DF-Workspace-Setup-${version}.${ext}",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Deccan Filings Workspace"
+    },
+    "protocols": [
+      {
+        "name": "Deccan Filings Workspace",
+        "schemes": [
+          "dfworkspace"
+        ]
+      }
+    ],
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://crm.deccanfilings.com/workspace/updates/"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@types/node": "^22.20.7",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "eslint": "^9.39.5",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^4.1.12"
+  }
+}

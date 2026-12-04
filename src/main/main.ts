@@ -1,0 +1,746 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import {
+  app,
+  BaseWindow,
+  Menu,
+  screen,
+  Tray,
+  WebContentsView,
+  dialog,
+  ipcMain,
+  nativeImage,
+  powerMonitor,
+  shell,
+  type IpcMainInvokeEvent,
+  type NativeImage,
+} from "electron";
+
+import {
+  QUICK_BUTTONS,
+  PROTOCOL,
+  addressToUrl,
+  chromeUserAgent,
+  deepLinkFromArgv,
+  downloadFolderParts,
+  isWebUrl,
+  parseDeepLink,
+  uniqueFileName,
+  type DeepLink,
+} from "../shared/links";
+import { DurableQueue } from "../shared/queue";
+import { Tracker, type Segment } from "../shared/tracker";
+import {
+  CRM_URL,
+  UnpairedError,
+  currentPairing,
+  forgetPairing,
+  listJobs,
+  loadPairing,
+  pair,
+  syncOnce,
+  type WorkspaceJob,
+} from "./crm";
+import { TabManager, portalSession, type Tab } from "./tabs";
+
+// ---------------------------------------------------------------
+// Constants (the UI renders bars with the same heights)
+// ---------------------------------------------------------------
+const JOB_BAR_H = 44;
+const RIGHT_BAR_H = 80; // tab strip + address bar
+const DOWNLOADS_H = 36;
+const SPLITTER_W = 6;
+const IDLE_AFTER_S = 5 * 60;
+const SYNC_EVERY_MS = 60_000;
+const MAX_BACKOFF_MS = 15 * 60_000;
+
+const devTools = !app.isPackaged || process.env.DFW_DEVTOOLS === "1";
+
+// Government signer utilities (emSigner etc.) listen on localhost; Chromium's
+// private-network checks would block portal pages from reaching them.
+app.commandLine.appendSwitch(
+  "disable-features",
+  "BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults,LocalNetworkAccessChecks",
+);
+
+// Dev-only smoke test: DFW_SMOKE_DIR=<folder> opens GST, saves pictures of
+// the app's own views and its state there, then quits. Own user-data folder.
+const SMOKE_DIR = !app.isPackaged ? process.env.DFW_SMOKE_DIR : undefined;
+if (SMOKE_DIR) app.setPath("userData", path.join(SMOKE_DIR, "userdata"));
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+  process.exit(0);
+}
+
+// ---------------------------------------------------------------
+// State
+// ---------------------------------------------------------------
+let win: BaseWindow | null = null;
+let ui: WebContentsView | null = null;
+let crm: WebContentsView | null = null;
+let tray: Tray | null = null;
+let tabs: TabManager;
+let tracker: Tracker;
+let queue: DurableQueue<Segment>;
+
+let splitRatio = 0.42;
+let crmCollapsed = false;
+// A dialog is open in the UI: hide the web views ("tabs" keeps the CRM visible).
+let overlay: false | "all" | "tabs" = false;
+let showDownloads = false;
+let panes = { crmW: 0, rightX: 0 };
+let job: WorkspaceJob | null = null;
+let lastSync: { at: string; ok: boolean; message: string } | null = null;
+let pendingLink: DeepLink | null = deepLinkFromArgv(process.argv);
+let quitting = false;
+
+interface DownloadRow {
+  id: number;
+  name: string;
+  folder: string;
+  file: string;
+  state: "progressing" | "completed" | "cancelled" | "interrupted";
+  received: number;
+  total: number;
+}
+const downloads: DownloadRow[] = [];
+let nextDownloadId = 1;
+
+// ---------------------------------------------------------------
+// Layout
+// ---------------------------------------------------------------
+function layout(): void {
+  if (!win || !ui || !crm) return;
+  const { width, height } = win.getContentBounds();
+  ui.setBounds({ x: 0, y: 0, width, height });
+  const top = JOB_BAR_H;
+  const bodyH = Math.max(0, height - top);
+  const crmW = crmCollapsed ? 0 : Math.round((width - SPLITTER_W) * splitRatio);
+  const rightX = crmCollapsed ? 0 : crmW + SPLITTER_W;
+  const rightW = Math.max(0, width - rightX);
+  panes = { crmW, rightX };
+  const tabTop = top + RIGHT_BAR_H;
+  const tabH = Math.max(0, height - tabTop - (showDownloads ? DOWNLOADS_H : 0));
+
+  crm.setVisible(overlay !== "all" && !crmCollapsed);
+  crm.setBounds({ x: 0, y: top, width: crmW, height: bodyH });
+  for (const t of tabs.tabs) {
+    const visible = !overlay && t.id === tabs.activeId;
+    t.view.setVisible(visible);
+    if (visible) t.view.setBounds({ x: rightX, y: tabTop, width: rightW, height: tabH });
+  }
+  push();
+}
+
+function attachTab(t: Tab): void {
+  win?.contentView.addChildView(t.view);
+  layout();
+}
+
+// ---------------------------------------------------------------
+// State pushed to the UI
+// ---------------------------------------------------------------
+function snapshot() {
+  const p = currentPairing();
+  return {
+    crmUrl: CRM_URL,
+    paired: !!p,
+    userName: p?.userName ?? null,
+    job,
+    onBreak: tracker?.onBreak ?? false,
+    tabs: tabs ? tabs.list() : [],
+    activeTabId: tabs?.activeId ?? null,
+    quick: QUICK_BUTTONS,
+    splitRatio,
+    crmCollapsed,
+    panes,
+    pending: queue?.size ?? 0,
+    lastSync,
+    downloads: downloads.slice(-8).reverse(),
+    showDownloads,
+    version: app.getVersion(),
+  };
+}
+
+let pushTimer: NodeJS.Timeout | null = null;
+function push(): void {
+  if (pushTimer) return;
+  pushTimer = setTimeout(() => {
+    pushTimer = null;
+    if (ui && !ui.webContents.isDestroyed()) ui.webContents.send("state", snapshot());
+    updateTray();
+  }, 30);
+}
+
+// ---------------------------------------------------------------
+// Jobs and deep links
+// ---------------------------------------------------------------
+function setJob(next: WorkspaceJob | null): void {
+  job = next;
+  tracker.setJob(next?.id ?? null);
+  push();
+}
+
+function openQuick(key: string): void {
+  const q = QUICK_BUTTONS.find((b) => b.key === key);
+  if (!q) return;
+  const t = tabs.create(q.url);
+  attachTab(t);
+  focusTab(t);
+}
+
+async function handleDeepLink(link: DeepLink): Promise<void> {
+  if (win) {
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  }
+  if (!currentPairing()) {
+    pendingLink = link;
+    push();
+    return;
+  }
+  try {
+    const [found] = await listJobs({ id: link.jobId });
+    if (!found) {
+      void dialog.showMessageBox({ type: "warning", message: "That job wasn't found in the CRM for your account." });
+      return;
+    }
+    setJob(found);
+    if (link.portal) openQuick(link.portal);
+  } catch (e) {
+    if (e instanceof UnpairedError) {
+      unpaired();
+      pendingLink = link;
+    } else void dialog.showMessageBox({ type: "error", message: `Couldn't open the job: ${(e as Error).message}` });
+  }
+}
+
+function unpaired(): void {
+  forgetPairing();
+  setJob(null);
+  push();
+}
+
+// ---------------------------------------------------------------
+// Tracking hooks
+// ---------------------------------------------------------------
+function focusTab(t: Tab | null): void {
+  if (!t) return tracker.focusTab(null);
+  const wc = t.view.webContents;
+  tracker.focusTab({ id: t.id, url: wc.getURL(), title: wc.getTitle() });
+}
+
+function record(s: Segment): void {
+  queue.add(s);
+  push();
+}
+
+let backoff = SYNC_EVERY_MS;
+let syncTimer: NodeJS.Timeout | null = null;
+let syncing = false;
+
+async function sync(): Promise<void> {
+  if (syncing) return;
+  syncing = true;
+  try {
+    if (!currentPairing() || queue.size === 0) {
+      backoff = SYNC_EVERY_MS;
+      return;
+    }
+    const r = await syncOnce(queue);
+    if ("error" in r) {
+      if (r.unpaired) unpaired();
+      backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
+      lastSync = { at: new Date().toISOString(), ok: false, message: r.error };
+    } else {
+      backoff = SYNC_EVERY_MS;
+      lastSync = { at: new Date().toISOString(), ok: true, message: r.dropped ? `sent ${r.sent}, ${r.dropped} refused` : `sent ${r.sent}` };
+      if (r.dropped) console.warn(`[sync] ${r.dropped} segments refused by the CRM`);
+    }
+  } finally {
+    syncing = false;
+    push();
+  }
+}
+
+function scheduleSync(): void {
+  syncTimer = setTimeout(async () => {
+    await sync();
+    if (!quitting) scheduleSync();
+  }, backoff);
+}
+
+let idleTimer: NodeJS.Timeout | null = null;
+let isIdle = false;
+function watchIdle(): void {
+  idleTimer = setInterval(() => {
+    const idle = powerMonitor.getSystemIdleTime();
+    if (!isIdle && idle >= IDLE_AFTER_S) {
+      isIdle = true;
+      tracker.idleStart(idle);
+    } else if (isIdle && idle < IDLE_AFTER_S) {
+      isIdle = false;
+      tracker.idleEnd();
+    }
+    tracker.tick();
+  }, 15_000);
+  powerMonitor.on("lock-screen", () => {
+    isIdle = true;
+    tracker.idleStart(0);
+  });
+  powerMonitor.on("unlock-screen", () => {
+    isIdle = false;
+    tracker.idleEnd();
+  });
+  powerMonitor.on("suspend", () => tracker.flush());
+}
+
+// ---------------------------------------------------------------
+// Downloads: Documents\DF Workspace\<Client>\<Order - Service>\
+// ---------------------------------------------------------------
+function wireDownloads(): void {
+  portalSession().on("will-download", (_e, item) => {
+    const dir = path.join(app.getPath("documents"), "DF Workspace", ...downloadFolderParts(job));
+    fs.mkdirSync(dir, { recursive: true });
+    const name = uniqueFileName(item.getFilename(), (n) => fs.existsSync(path.join(dir, n)));
+    const file = path.join(dir, name);
+    item.setSavePath(file);
+    const row: DownloadRow = { id: nextDownloadId++, name, folder: dir, file, state: "progressing", received: 0, total: item.getTotalBytes() };
+    downloads.push(row);
+    if (downloads.length > 50) downloads.shift();
+    showDownloads = true;
+    layout();
+    push();
+    item.on("updated", (_ev, state) => {
+      row.state = state === "interrupted" ? "interrupted" : "progressing";
+      row.received = item.getReceivedBytes();
+      push();
+    });
+    item.once("done", (_ev, state) => {
+      row.state = state;
+      row.received = item.getReceivedBytes();
+      push();
+    });
+  });
+}
+
+// ---------------------------------------------------------------
+// Security: permissions and navigation for every web page
+// ---------------------------------------------------------------
+const ALLOWED_PERMISSIONS = new Set(["clipboard-sanitized-write", "fullscreen"]);
+
+function harden(): void {
+  for (const s of [portalSession(), crm!.webContents.session]) {
+    s.setPermissionRequestHandler((_wc, permission, cb) => cb(ALLOWED_PERMISSIONS.has(permission)));
+    s.setPermissionCheckHandler((_wc, permission) => ALLOWED_PERMISSIONS.has(permission));
+  }
+  portalSession().setUserAgent(chromeUserAgent(process.versions.chrome));
+
+  app.on("web-contents-created", (_e, wc) => {
+    wc.on("will-attach-webview", (ev) => ev.preventDefault());
+  });
+}
+
+function uiFile(): string {
+  return path.join(__dirname, "..", "renderer", "index.html");
+}
+
+/** Only the app's own UI may call the IPC API. */
+function fromUi(e: IpcMainInvokeEvent): boolean {
+  return !!ui && e.sender === ui.webContents && e.senderFrame?.url.startsWith("file:") === true;
+}
+
+function handle(channel: string, fn: (arg: Record<string, unknown>) => unknown): void {
+  ipcMain.handle(channel, async (e, arg) => {
+    if (!fromUi(e)) throw new Error("not allowed");
+    return fn(arg && typeof arg === "object" ? (arg as Record<string, unknown>) : {});
+  });
+}
+
+const str = (v: unknown, max = 2000) => (typeof v === "string" ? v.slice(0, max) : "");
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : NaN);
+
+function wireIpc(): void {
+  handle("state:get", () => snapshot());
+
+  handle("pair", async (a) => {
+    await pair(str(a.code, 20));
+    push();
+    if (pendingLink) {
+      const l = pendingLink;
+      pendingLink = null;
+      void handleDeepLink(l);
+    }
+    void sync();
+    return { ok: true };
+  });
+  handle("unpair", () => {
+    unpaired();
+    return { ok: true };
+  });
+
+  handle("jobs:list", async (a) => {
+    try {
+      return { jobs: await listJobs({ scope: a.scope === "all" ? "all" : "mine", q: str(a.q, 100) }) };
+    } catch (e) {
+      if (e instanceof UnpairedError) unpaired();
+      return { error: (e as Error).message };
+    }
+  });
+  handle("job:set", (a) => {
+    const j = a.job as WorkspaceJob | null;
+    if (j && (typeof j.id !== "string" || !/^[0-9a-f-]{36}$/i.test(j.id))) throw new Error("bad job");
+    setJob(
+      j
+        ? {
+            id: j.id,
+            service_name: str(j.service_name, 200),
+            website_order_id: str(j.website_order_id, 64),
+            client_name: j.client_name ? str(j.client_name, 200) : null,
+            stage: str(j.stage, 40),
+            due_date: j.due_date ? str(j.due_date, 10) : null,
+            mine: !!j.mine,
+          }
+        : null,
+    );
+    return { ok: true };
+  });
+
+  handle("break:toggle", () => {
+    if (tracker.onBreak) tracker.endBreak();
+    else tracker.startBreak();
+    push();
+    return { onBreak: tracker.onBreak };
+  });
+
+  handle("tab:new", (a) => {
+    const t = tabs.create(addressToUrl(str(a.url) || "https://www.google.com"));
+    attachTab(t);
+    focusTab(t);
+  });
+  handle("tab:quick", (a) => openQuick(str(a.key, 20)));
+  handle("tab:activate", (a) => {
+    const t = tabs.activate(num(a.id));
+    layout();
+    focusTab(t);
+  });
+  handle("tab:close", (a) => {
+    const id = num(a.id);
+    const t = tabs.get(id);
+    if (t) win?.contentView.removeChildView(t.view);
+    tabs.close(id);
+    layout();
+    focusTab(tabs.active);
+  });
+  const withTab = (a: Record<string, unknown>) => tabs.get(num(a.id)) ?? tabs.active;
+  handle("tab:navigate", (a) => {
+    const t = withTab(a);
+    const url = addressToUrl(str(a.input));
+    if (t && isWebUrl(url)) void t.view.webContents.loadURL(url).catch(() => undefined);
+  });
+  handle("tab:back", (a) => withTab(a)?.view.webContents.navigationHistory.goBack());
+  handle("tab:forward", (a) => withTab(a)?.view.webContents.navigationHistory.goForward());
+  handle("tab:reload", (a) => withTab(a)?.view.webContents.reload());
+  handle("tab:stop", (a) => withTab(a)?.view.webContents.stop());
+  handle("tab:print", (a) => withTab(a)?.view.webContents.print());
+  handle("tab:zoom", (a) => {
+    const wc = withTab(a)?.view.webContents;
+    if (!wc) return;
+    const d = num(a.delta);
+    wc.setZoomLevel(d === 0 ? 0 : Math.max(-5, Math.min(5, wc.getZoomLevel() + (d > 0 ? 0.5 : -0.5))));
+    push();
+  });
+  handle("tab:find", (a) => {
+    const wc = withTab(a)?.view.webContents;
+    const text = str(a.text, 200);
+    if (!wc) return;
+    if (!text) wc.stopFindInPage("clearSelection");
+    else wc.findInPage(text, { forward: a.forward !== false, findNext: a.next === true });
+  });
+  handle("tab:external", (a) => {
+    const url = withTab(a)?.view.webContents.getURL() ?? "";
+    if (!isWebUrl(url)) return;
+    tracker.externalOpen(url);
+    void shell.openExternal(url);
+  });
+
+  handle("layout:split", (a) => {
+    const r = num(a.ratio);
+    if (r >= 0.15 && r <= 0.85) splitRatio = r;
+    layout();
+  });
+  handle("layout:collapse", (a) => {
+    crmCollapsed = a.collapsed === true;
+    layout();
+    push();
+  });
+  handle("layout:overlay", (a) => {
+    overlay = a.open !== true ? false : a.keepCrm === true ? "tabs" : "all";
+    layout();
+  });
+  handle("layout:downloads", (a) => {
+    showDownloads = a.show === true;
+    layout();
+    push();
+  });
+  handle("crm:reload", () => crm?.webContents.reload());
+  handle("crm:home", () => void crm?.webContents.loadURL(CRM_URL).catch(() => undefined));
+
+  handle("download:open-folder", (a) => {
+    const d = downloads.find((x) => x.id === num(a.id));
+    if (d) shell.showItemInFolder(d.file);
+  });
+  handle("download:open", (a) => {
+    const d = downloads.find((x) => x.id === num(a.id));
+    if (d && d.state === "completed") void shell.openPath(d.file);
+  });
+}
+
+// ---------------------------------------------------------------
+// Tray: always shows whether tracking is on
+// ---------------------------------------------------------------
+function dot(r: number, g: number, b: number): NativeImage {
+  const size = 32;
+  const buf = Buffer.alloc(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const d = Math.hypot(x - 15.5, y - 15.5);
+      const i = (y * size + x) * 4;
+      if (d <= 14) {
+        buf[i] = b;
+        buf[i + 1] = g;
+        buf[i + 2] = r;
+        buf[i + 3] = 255;
+      }
+    }
+  }
+  return nativeImage.createFromBitmap(buf, { width: size, height: size });
+}
+const ICON_ON = () => dot(22, 163, 74);
+const ICON_PAUSED = () => dot(217, 119, 6);
+
+function updateTray(): void {
+  if (!tray) return;
+  const paused = tracker.onBreak;
+  tray.setImage(paused ? ICON_PAUSED() : ICON_ON());
+  tray.setToolTip(paused ? "Deccan Filings Workspace: private break (tracking paused)" : "Deccan Filings Workspace: tracking is ON");
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: paused ? "Private break: tracking paused" : "Workspace tracking is ON", enabled: false },
+      { label: paused ? "End private break" : "Start private break", click: () => (paused ? tracker.endBreak() : tracker.startBreak(), push()) },
+      { type: "separator" },
+      {
+        label: "Start with Windows",
+        type: "checkbox",
+        checked: app.getLoginItemSettings().openAtLogin,
+        click: (m) => app.setLoginItemSettings({ openAtLogin: m.checked }),
+      },
+      { label: "Show", click: () => (win?.show(), win?.focus()) },
+      { label: "Quit", click: () => app.quit() },
+    ]),
+  );
+}
+
+// ---------------------------------------------------------------
+// Start
+// ---------------------------------------------------------------
+function createWindow(): void {
+  const area = screen.getPrimaryDisplay().workAreaSize;
+  win = new BaseWindow({
+    width: Math.min(1500, area.width),
+    height: Math.min(920, area.height),
+    minWidth: 900,
+    minHeight: 600,
+    title: "Deccan Filings Workspace",
+    icon: ICON_ON(),
+    show: false,
+  });
+  win.setMenuBarVisibility(false);
+
+  ui = new WebContentsView({
+    webPreferences: {
+      preload: path.join(__dirname, "..", "preload", "ui-preload.js"),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      devTools,
+    },
+  });
+  ui.webContents.on("will-navigate", (e) => e.preventDefault());
+  if (!app.isPackaged) {
+    ui.webContents.on("console-message", (e) => console.log(`[ui] ${e.level}: ${e.message}`));
+  }
+  ui.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.contentView.addChildView(ui);
+  void ui.webContents.loadFile(uiFile());
+
+  crm = new WebContentsView({
+    webPreferences: { partition: "persist:crm", contextIsolation: true, sandbox: true, nodeIntegration: false, devTools, spellcheck: true },
+  });
+  const crmWc = crm.webContents;
+  crmWc.setWindowOpenHandler(({ url }) => {
+    if (url.toLowerCase().startsWith(`${PROTOCOL}:`)) {
+      const l = parseDeepLink(url);
+      if (l) void handleDeepLink(l);
+    } else if (isWebUrl(url)) {
+      // Links the CRM opens in a new window (website order, documents) go to a tab.
+      const t = tabs.create(url);
+      attachTab(t);
+      focusTab(t);
+    }
+    return { action: "deny" };
+  });
+  crmWc.on("will-navigate", (e, url) => {
+    if (url.toLowerCase().startsWith(`${PROTOCOL}:`)) {
+      e.preventDefault();
+      const l = parseDeepLink(url);
+      if (l) void handleDeepLink(l);
+    } else if (!isWebUrl(url)) e.preventDefault();
+  });
+  // The CRM pane is not tracked as browsing.
+  crmWc.on("focus", () => tracker.focusTab(null));
+  win.contentView.addChildView(crm);
+  void crmWc.loadURL(CRM_URL).catch(() => undefined);
+
+  tabs = new TabManager(
+    {
+      changed: push,
+      navigated: (t) => tracker.navigate(t.id, t.view.webContents.getURL()),
+      titled: (t) => tracker.title(t.id, t.view.webContents.getTitle()),
+      focused: (t) => focusTab(t),
+      closed: (id) => tracker.tabClosed(id),
+      openTab: (url) => {
+        const t = tabs.create(url);
+        attachTab(t);
+        focusTab(t);
+      },
+      deepLink: (url) => {
+        const l = parseDeepLink(url);
+        if (l) void handleDeepLink(l);
+      },
+    },
+    devTools,
+  );
+
+  harden();
+  wireDownloads();
+
+  win.on("resize", () => {
+    layout();
+    push();
+  });
+  win.on("focus", () => tracker.appFocus());
+  win.on("blur", () => tracker.appBlur());
+  win.on("closed", () => {
+    win = null;
+    app.quit();
+  });
+
+  ui.webContents.once("did-finish-load", () => {
+    layout();
+    win?.maximize();
+    win?.show();
+    push();
+    if (SMOKE_DIR) void smoke(SMOKE_DIR);
+  });
+  layout();
+}
+
+// The installer registers dfworkspace:// (package.json "protocols"); this
+// keeps it pointing at the installed exe. Dev runs register only on request,
+// so a bare electron.exe is never left as the handler.
+if (app.isPackaged) app.setAsDefaultProtocolClient(PROTOCOL);
+else if (process.env.DFW_DEV_PROTOCOL === "1" && !SMOKE_DIR) {
+  app.setAsDefaultProtocolClient(PROTOCOL, process.execPath, [path.resolve(process.argv[1] ?? ".")]);
+}
+
+app.on("second-instance", (_e, argv) => {
+  const l = deepLinkFromArgv(argv);
+  if (l) void handleDeepLink(l);
+  else if (win) {
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  }
+});
+
+app.whenReady().then(() => {
+  queue = new DurableQueue<Segment>(path.join(app.getPath("userData"), "activity"));
+  tracker = new Tracker({ emit: record });
+  loadPairing();
+
+  wireIpc();
+  createWindow();
+
+  tray = new Tray(ICON_ON());
+  tray.on("click", () => (win?.show(), win?.focus()));
+  updateTray();
+
+  watchIdle();
+  scheduleSync();
+
+  if (pendingLink && currentPairing()) {
+    const l = pendingLink;
+    pendingLink = null;
+    void handleDeepLink(l);
+  }
+
+  if (app.isPackaged) {
+    // Updates from the generic feed in package.json "publish".
+    import("electron-updater")
+      .then(({ autoUpdater }) => {
+        autoUpdater.logger = null;
+        const check = () => autoUpdater.checkForUpdatesAndNotify().catch((e: Error) => console.warn("[update]", e.message));
+        void check();
+        setInterval(check, 6 * 60 * 60 * 1000).unref();
+      })
+      .catch((e: Error) => console.warn("[update] unavailable:", e.message));
+  }
+});
+
+// Quit: close the open segment, try one last sync (max 5 s), then exit.
+app.on("before-quit", (e) => {
+  if (quitting) return;
+  quitting = true;
+  e.preventDefault();
+  if (syncTimer) clearTimeout(syncTimer);
+  if (idleTimer) clearInterval(idleTimer);
+  try {
+    tracker?.flush();
+  } catch {
+    /* still quit */
+  }
+  const done = () => {
+    queue?.close();
+    app.exit(0);
+  };
+  Promise.race([sync(), new Promise((r) => setTimeout(r, 5000))]).finally(done);
+});
+
+app.on("window-all-closed", () => app.quit());
+
+async function smoke(dir: string): Promise<void> {
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  await wait(6000);
+  openQuick("gst");
+  await wait(12000);
+  const shots: Array<[string, Electron.WebContents | undefined]> = [
+    ["ui", ui?.webContents],
+    ["crm", crm?.webContents],
+    ["tab", tabs.active?.view.webContents],
+  ];
+  win?.setAlwaysOnTop(true);
+  win?.focus();
+  await wait(1500);
+  for (const [name, wc] of shots) {
+    try {
+      if (wc) fs.writeFileSync(path.join(dir, `${name}.png`), (await wc.capturePage()).toPNG());
+    } catch (e) {
+      console.log(`[smoke] capture ${name} failed: ${(e as Error).message}`);
+    }
+  }
+  win?.setAlwaysOnTop(false);
+  fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify(snapshot(), null, 2));
+  app.quit();
+}

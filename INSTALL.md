@@ -1,0 +1,45 @@
+# Installing Deccan Filings Workspace
+
+**Before installing on any PC:** the staff member who uses it must have signed the monitoring policy.
+
+## 1. Run the installer
+
+1. Copy `DF-Workspace-Setup-<version>.exe` to the PC.
+2. Double-click it. Windows may show **"Windows protected your PC"**, because the app is not code-signed yet.
+   Click **More info** and then **Run anyway**.
+3. Allow the admin prompt. The app installs for all users of the PC and adds Desktop and Start Menu shortcuts.
+
+## 2. Pair the app with the CRM (once per PC and person)
+
+1. Open **Deccan Filings Workspace**. The CRM opens in the left pane. Sign in there.
+2. In the CRM menu, open **Workspace** and click **Make a pairing code**.
+3. Type the 8-character code into the app's **Pair with the CRM** box and click **Pair**.
+   The code works once, within 10 minutes.
+
+The app keeps its device key encrypted with Windows (DPAPI) under the user's profile.
+To stop a PC from sending time, revoke it on the CRM's Workspace page, or click your name in the app and choose **Unpair this PC**.
+
+## 3. Daily use
+
+- **Working on:** click **Change** to pick the job you're working on, or **None** for general work.
+  The **Open in Workspace** buttons on a CRM job open the job straight in the app, with the right portal.
+- **Portal buttons:** GST, Income Tax, MCA, TRACES and Google open as tabs on the right. Portal logins are remembered.
+- **Downloads** go to `Documents\DF Workspace\<Client>\<Order - Service>\`, or to `Documents\DF Workspace\Unsorted\` with no job.
+- **Private break** pauses tracking. Only the length of the break is logged.
+- **Open in Chrome:** use this if a portal doesn't work in the app. It's logged as "opened outside the app".
+- The tray icon is always visible. Green means tracking is on, and amber means you're on a private break.
+
+## What is and isn't recorded
+
+| Recorded | Never recorded |
+|---|---|
+| Site (domain) and time per job; idle time | Keystrokes, form fields, passwords |
+| For government portals: the page path (no `?query`) and page title, with PAN, Aadhaar, phone, e-mail and GSTIN masked | Page contents, screenshots, the clipboard, cookies |
+| Private breaks (length only) | Search terms, and full addresses of non-portal sites |
+
+Tracking runs only while the app is open, and the CRM pane itself is not tracked.
+
+## Updates
+
+The app checks `https://crm.deccanfilings.com/workspace/updates/` every 6 hours and installs new versions on restart.
+**Not live yet:** that folder has to be set up on the server first (see the report).

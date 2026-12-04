@@ -1,0 +1,46 @@
+# Deccan Filings Workspace (desktop app)
+
+A Windows app (Electron) with the CRM in the left pane and real browser tabs for government portals on the right.
+Browsing time is logged per job and sent to the CRM. The plan is in the CRM repo at `docs/workspace.md`.
+To install, see [INSTALL.md](INSTALL.md).
+
+## Develop
+
+```
+npm install
+npm start                 # build + run against https://crm.deccanfilings.com
+set DFW_CRM_URL=http://localhost:3000 && npm start   # against a local CRM
+npm test                  # unit tests (privacy masking, tracker, queue, links)
+npm run typecheck && npm run lint
+npm run dist              # Windows installer in release/
+```
+
+Dev-only settings:
+
+- `DFW_SMOKE_DIR=<folder>` opens GST, saves pictures of the app's views and its state, then quits (it uses its own profile folder).
+- `DFW_DEV_PROTOCOL=1` registers `dfworkspace://` for the dev build.
+- `DFW_DEVTOOLS=1` enables DevTools in an installed build.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `src/shared/privacy.ts` | Masking and URL stripping. **Same code** as the CRM's `src/lib/workspace/privacy.ts`; keep both in sync. |
+| `src/shared/tracker.ts` | Events in, activity segments out (5-minute cap, idle, blur, break). |
+| `src/shared/queue.ts` | Crash-safe local journal (fsync'd JSON lines); rows are deleted after the CRM confirms them. |
+| `src/shared/links.ts` | Deep links, quick buttons, download folders, address bar. |
+| `src/main/main.ts` | Window, panes, IPC, idle watch, downloads, tray, updates. |
+| `src/main/tabs.ts` | Portal tabs (`persist:portals` session). |
+| `src/main/crm.ts` | Pairing, device token (DPAPI), job list, sync. |
+| `src/preload/ui-preload.ts` | Allow-listed IPC for the app's own UI only. |
+| `src/renderer/*` | Job bar, tabs, address bar, dialogs. |
+
+## Security
+
+- Every web page runs with `contextIsolation`, `sandbox` and no Node.js access. There's no preload in web pages and `<webview>` is blocked.
+- IPC is accepted only from the app's own `file://` UI, and every argument is checked.
+- Permissions are denied except fullscreen and clipboard write. Notifications, camera, microphone and location are refused.
+- Only `http(s)` loads in tabs: `file://` and other schemes are blocked, and `dfworkspace://` links are handled by the app.
+- DevTools are off in installed builds unless `DFW_DEVTOOLS=1` is set.
+- Chromium's private-network checks are switched off so portal pages can reach local signer utilities (emSigner) on `localhost`.
+  The trade-off: any site open in the app can also reach `localhost`. Re-check this after the DSC tests.

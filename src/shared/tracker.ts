@@ -1,0 +1,271 @@
+import { cleanTitle, cleanUrl, DEFAULT_RULES, type Category, type CategoryRules } from "./privacy";
+
+/**
+ * Turns browser events into activity segments (docs/workspace.md §3).
+ *
+ * One segment = time in one portal-pane tab on one site for one job.
+ * A segment closes on: tab change, a different domain, job change, idle
+ * start, app blur longer than 60 s, private break, or every 5 minutes.
+ * The CRM pane is never tracked: focusing it closes the segment.
+ *
+ * Everything that leaves this class has been through the privacy rules
+ * (domain + masked path for portals only, masked title for portals only).
+ * Pure logic with an injectable clock, so it is unit-tested.
+ */
+
+export interface Segment {
+  id: string;
+  job_id: string | null;
+  domain: string;
+  path: string | null;
+  title: string | null;
+  category: Category | "break" | "external";
+  started_at: string;
+  ended_at: string;
+  active_seconds: number;
+  idle_seconds: number;
+}
+
+export interface TrackerOptions {
+  emit: (s: Segment) => void;
+  now?: () => number;
+  uuid?: () => string;
+  rules?: CategoryRules;
+  capMs?: number;
+  blurGraceMs?: number;
+}
+
+interface Open {
+  kind: "active" | "idle";
+  key: string;
+  domain: string;
+  path: string | null;
+  title: string | null;
+  category: Category;
+  job: string | null;
+  start: number;
+}
+
+export class Tracker {
+  private readonly emit: (s: Segment) => void;
+  private readonly now: () => number;
+  private readonly uuid: () => string;
+  private readonly rules: CategoryRules;
+  private readonly capMs: number;
+  private readonly graceMs: number;
+
+  private job: string | null = null;
+  private tab: { id: number; url: string; title: string } | null = null;
+  private appFocused = true;
+  private blurAt: number | null = null;
+  private idle = false;
+  private breakStart: number | null = null;
+  private open: Open | null = null;
+
+  constructor(o: TrackerOptions) {
+    this.emit = o.emit;
+    this.now = o.now ?? Date.now;
+    this.uuid = o.uuid ?? (() => crypto.randomUUID());
+    this.rules = o.rules ?? DEFAULT_RULES;
+    this.capMs = o.capMs ?? 5 * 60_000;
+    this.graceMs = o.blurGraceMs ?? 60_000;
+  }
+
+  get onBreak(): boolean {
+    return this.breakStart !== null;
+  }
+
+  get activeJob(): string | null {
+    return this.job;
+  }
+
+  /** "Working on" job; null = none (still counted as general time). */
+  setJob(jobId: string | null): void {
+    this.job = jobId;
+    this.reconcile();
+  }
+
+  /** The portal tab in focus, or null when the CRM pane (or nothing) has focus. */
+  focusTab(tab: { id: number; url: string; title: string } | null): void {
+    this.tab = tab ? { ...tab } : null;
+    this.reconcile();
+  }
+
+  navigate(tabId: number, url: string): void {
+    if (this.tab?.id !== tabId) return;
+    this.tab.url = url;
+    this.reconcile();
+  }
+
+  title(tabId: number, title: string): void {
+    if (this.tab?.id !== tabId) return;
+    this.tab.title = title;
+    if (this.open) this.open.title = cleanTitle(title, this.open.category);
+  }
+
+  /** A tab was closed: if it was the focused one, its time ends now. */
+  tabClosed(tabId: number): void {
+    if (this.tab?.id === tabId) this.focusTab(null);
+  }
+
+  appBlur(): void {
+    if (!this.appFocused) return;
+    this.appFocused = false;
+    this.blurAt = this.now();
+  }
+
+  appFocus(): void {
+    if (this.appFocused) return;
+    this.expireBlur();
+    this.appFocused = true;
+    this.blurAt = null;
+    this.reconcile();
+  }
+
+  /** System idle for `idleSeconds` (≥ 5 min): those seconds were idle, not active. */
+  idleStart(idleSeconds: number): void {
+    if (this.idle) return;
+    const t = this.now();
+    if (this.open && this.open.kind === "active") this.close(t, Math.max(0, idleSeconds) * 1000);
+    this.idle = true;
+    this.reconcile();
+  }
+
+  idleEnd(): void {
+    if (!this.idle) return;
+    this.idle = false;
+    this.reconcile();
+  }
+
+  /** Private break: nothing is tracked; only the break's duration is logged. */
+  startBreak(): void {
+    if (this.breakStart !== null) return;
+    this.close(this.now());
+    this.breakStart = this.now();
+  }
+
+  endBreak(): void {
+    if (this.breakStart === null) return;
+    const start = this.breakStart;
+    const end = this.now();
+    this.breakStart = null;
+    if (end - start >= 1000) {
+      this.emit({
+        id: this.uuid(),
+        job_id: null,
+        domain: "break",
+        path: null,
+        title: null,
+        category: "break",
+        started_at: new Date(start).toISOString(),
+        ended_at: new Date(end).toISOString(),
+        active_seconds: Math.round((end - start) / 1000),
+        idle_seconds: 0,
+      });
+    }
+    this.reconcile();
+  }
+
+  /** "Open in Chrome": logged as a zero-length external event (domain only). */
+  externalOpen(url: string): void {
+    const c = cleanUrl(url, this.rules);
+    if (!c) return;
+    const at = new Date(this.now()).toISOString();
+    this.emit({
+      id: this.uuid(),
+      job_id: this.job,
+      domain: c.domain,
+      path: c.path,
+      title: null,
+      category: "external",
+      started_at: at,
+      ended_at: at,
+      active_seconds: 0,
+      idle_seconds: 0,
+    });
+  }
+
+  /** Call every few seconds: applies the 5-minute cap and the blur limit. */
+  tick(): void {
+    this.expireBlur();
+    if (this.open && this.now() - this.open.start >= this.capMs) {
+      this.close(this.now());
+      this.reconcile();
+    }
+  }
+
+  /** Close whatever is open (quit, sleep, lock). */
+  flush(): void {
+    if (this.breakStart !== null) this.endBreak();
+    this.expireBlur();
+    this.close(this.now());
+  }
+
+  // ---------------------------------------------------------------
+
+  /** Blurred for longer than the grace period: the segment ended when focus left. */
+  private expireBlur(): void {
+    if (this.blurAt !== null && this.now() - this.blurAt > this.graceMs && this.open) {
+      this.close(this.blurAt);
+    }
+  }
+
+  private wanted(): Omit<Open, "start"> | null {
+    if (this.breakStart !== null || !this.tab) return null;
+    if (!this.appFocused && (this.blurAt === null || this.now() - this.blurAt > this.graceMs)) return null;
+    const c = cleanUrl(this.tab.url, this.rules);
+    if (!c) return null;
+    const kind = this.idle ? "idle" : "active";
+    return {
+      kind,
+      key: `${kind}|${c.domain}|${this.job ?? ""}`,
+      domain: c.domain,
+      path: c.path,
+      title: cleanTitle(this.tab.title, c.category),
+      category: c.category,
+      job: this.job,
+    };
+  }
+
+  private reconcile(): void {
+    const w = this.wanted();
+    if (this.open && w && this.open.key === w.key) {
+      // Same site, same job: keep the segment, take the newer title.
+      if (w.title) this.open.title = w.title;
+      return;
+    }
+    const t = this.now();
+    this.close(t);
+    if (w) this.open = { ...w, start: t };
+  }
+
+  /** End the open segment at `at`; `idleTailMs` of its end was really idle. */
+  private close(at: number, idleTailMs = 0): void {
+    const o = this.open;
+    this.open = null;
+    if (!o) return;
+    const end = Math.max(at, o.start);
+    const spanMs = end - o.start;
+    if (spanMs < 1000) return;
+    const span = Math.round(spanMs / 1000);
+    let active = 0;
+    let idle = 0;
+    if (o.kind === "idle") idle = span;
+    else {
+      idle = Math.min(span, Math.round(idleTailMs / 1000));
+      active = span - idle;
+    }
+    this.emit({
+      id: this.uuid(),
+      job_id: o.job,
+      domain: o.domain,
+      path: o.path,
+      title: o.title,
+      category: o.category,
+      started_at: new Date(o.start).toISOString(),
+      ended_at: new Date(end).toISOString(),
+      active_seconds: active,
+      idle_seconds: idle,
+    });
+  }
+}

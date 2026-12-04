@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Deccan Filings Workspace</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <!-- Job bar (44px, matches JOB_BAR_H in main) -->
+    <header id="jobbar">
+      <span class="brand">DF Workspace</span>
+      <span class="label">Working on:</span>
+      <span id="job-label" class="job">No job selected</span>
+      <button id="job-change" type="button">Change</button>
+      <button id="job-none" type="button">None</button>
+      <span id="job-timer" class="timer" title="Time since you picked this job"></span>
+      <span class="spacer"></span>
+      <span id="sync" class="muted"></span>
+      <button id="break" type="button" title="Pause tracking. Only the length of the break is logged.">Private break</button>
+      <span id="tracking" class="pill on">Tracking ON</span>
+      <button id="account" type="button"></button>
+    </header>
+
+    <main id="body">
+      <section id="left">
+        <div class="placeholder">
+          <p>CRM pane</p>
+          <button id="crm-home" type="button">Reload CRM</button>
+        </div>
+      </section>
+      <div id="splitter" title="Drag to resize; double-click to hide the CRM"></div>
+      <section id="right">
+        <!-- Tab strip + address bar (80px, matches RIGHT_BAR_H) -->
+        <div id="tabstrip">
+          <button id="crm-toggle" type="button" title="Show / hide the CRM">⟨</button>
+          <div id="tabs"></div>
+          <button id="tab-new" type="button" title="New tab">+</button>
+          <div id="quick"></div>
+        </div>
+        <div id="addressbar">
+          <button id="back" type="button" title="Back">←</button>
+          <button id="forward" type="button" title="Forward">→</button>
+          <button id="reload" type="button" title="Reload">⟳</button>
+          <form id="address-form"><input id="address" type="text" spellcheck="false" autocomplete="off" placeholder="Address or search" /></form>
+          <input id="find" type="search" placeholder="Find in page" />
+          <button id="zoom-out" type="button" title="Zoom out">−</button>
+          <button id="zoom-reset" type="button" title="Reset zoom">100%</button>
+          <button id="zoom-in" type="button" title="Zoom in">+</button>
+          <button id="print" type="button" title="Print">Print</button>
+          <button id="external" type="button" title="Open this page in Chrome (if a portal doesn't work here)">Open in Chrome</button>
+        </div>
+        <div id="tab-empty" class="placeholder">
+          <p>Open a portal with the buttons above.</p>
+        </div>
+        <!-- Downloads bar (36px, matches DOWNLOADS_H) -->
+        <div id="downloads" hidden></div>
+      </section>
+    </main>
+
+    <!-- Dialogs (web views are hidden while one is open) -->
+    <div id="overlay" hidden>
+      <div id="pair-dialog" class="dialog" hidden>
+        <h2>Pair with the CRM</h2>
+        <ol>
+          <li>In the CRM (left pane, or any browser), open <b>Workspace</b> in the menu.</li>
+          <li>Click <b>Make a pairing code</b>.</li>
+          <li>Type the code here.</li>
+        </ol>
+        <form id="pair-form">
+          <input id="pair-code" type="text" maxlength="9" placeholder="ABCD-EFGH" autocomplete="off" spellcheck="false" />
+          <button type="submit">Pair</button>
+          <button type="button" class="secondary" data-close>Not now</button>
+        </form>
+        <p id="pair-error" class="error" role="alert"></p>
+        <p class="muted small">
+          Tracking records sites and time per job only, while this app is open. It never records what you type, passwords,
+          page contents, screenshots, the clipboard or searches. PAN, Aadhaar, phone, e-mail and GSTIN in page titles are masked.
+        </p>
+      </div>
+
+      <div id="job-dialog" class="dialog wide" hidden>
+        <h2>Pick a job</h2>
+        <div class="row">
+          <input id="job-search" type="search" placeholder="Search service, order or client" />
+          <label><input id="job-all" type="checkbox" /> All open jobs (not only mine)</label>
+          <button type="button" class="secondary" data-close>Close</button>
+        </div>
+        <p id="job-error" class="error" role="alert"></p>
+        <ul id="job-list"></ul>
+      </div>
+
+      <div id="account-dialog" class="dialog" hidden>
+        <h2>This PC</h2>
+        <p id="account-info"></p>
+        <div class="row">
+          <button id="unpair" type="button" class="danger">Unpair this PC</button>
+          <button type="button" class="secondary" data-close>Close</button>
+        </div>
+      </div>
+    </div>
+
+    <script src="app.js"></script>
+  </body>
+</html>
