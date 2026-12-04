@@ -29,6 +29,7 @@ import {
   type DeepLink,
 } from "../shared/links";
 import { DurableQueue } from "../shared/queue";
+import { makeSession, parseSession } from "../shared/session";
 import { Tracker, type Segment } from "../shared/tracker";
 import {
   CRM_URL,
@@ -75,6 +76,8 @@ app.commandLine.appendSwitch(
 // the app's own views and its state there, then quits. Own user-data folder.
 const SMOKE_DIR = !app.isPackaged ? process.env.DFW_SMOKE_DIR : undefined;
 if (SMOKE_DIR) app.setPath("userData", path.join(SMOKE_DIR, "userdata"));
+// Dev only: a separate profile folder, so testing never touches the real one.
+else if (!app.isPackaged && process.env.DFW_USER_DATA) app.setPath("userData", process.env.DFW_USER_DATA);
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -102,6 +105,8 @@ let job: WorkspaceJob | null = null;
 let lastSync: { at: string; ok: boolean; message: string } | null = null;
 let pendingLink: DeepLink | null = deepLinkFromArgv(process.argv);
 let quitting = false;
+/** Set when the window starts closing: its tabs are going away, so stop saving the session. */
+let closing = false;
 
 interface DownloadRow {
   id: number;
@@ -179,6 +184,67 @@ function push(): void {
     if (ui && !ui.webContents.isDestroyed()) ui.webContents.send("state", snapshot());
     updateTray();
   }, 30);
+  scheduleSaveSession();
+}
+
+// ---------------------------------------------------------------
+// Last session: reopen your tabs and job after closing the app or a
+// restart (userData\session.json, this PC only; see shared/session.ts).
+// ---------------------------------------------------------------
+const sessionFile = () => path.join(app.getPath("userData"), "session.json");
+let sessionTimer: NodeJS.Timeout | null = null;
+let sessionRestored = false;
+
+function scheduleSaveSession(): void {
+  if (!sessionRestored || closing || sessionTimer) return;
+  sessionTimer = setTimeout(() => {
+    sessionTimer = null;
+    saveSessionNow();
+  }, 1000);
+}
+
+function saveSessionNow(): void {
+  if (!sessionRestored || closing || !tabs) return;
+  try {
+    const live = tabs.tabs.filter((t) => !t.view.webContents.isDestroyed());
+    const urls = live.map((t) => t.view.webContents.getURL());
+    const active = live.findIndex((t) => t.id === tabs.activeId);
+    const data = JSON.stringify(makeSession(urls, active, job?.id ?? null));
+    const tmp = `${sessionFile()}.tmp`;
+    fs.writeFileSync(tmp, data);
+    fs.renameSync(tmp, sessionFile());
+  } catch (e) {
+    console.warn("[session] not saved:", (e as Error).message);
+  }
+}
+
+function restoreSession(restoreJob: boolean): void {
+  let saved = null;
+  try {
+    saved = parseSession(fs.readFileSync(sessionFile(), "utf8"));
+  } catch {
+    /* first run: nothing saved */
+  }
+  sessionRestored = true;
+  if (!saved) return;
+  const opened = saved.tabs.map((url) => {
+    const t = tabs.create(url);
+    attachTab(t);
+    return t;
+  });
+  const front = opened[saved.active] ?? opened[opened.length - 1];
+  if (front) {
+    tabs.activate(front.id);
+    focusTab(front);
+  }
+  if (restoreJob && saved.jobId && currentPairing()) {
+    listJobs({ id: saved.jobId })
+      .then(([found]) => {
+        if (found && !job) setJob(found);
+      })
+      .catch(() => undefined); // offline or job gone: start with no job
+  }
+  push();
 }
 
 // ---------------------------------------------------------------
@@ -672,6 +738,11 @@ function createWindow(): void {
     layout();
     push();
   });
+  // Save where you were before the tabs are destroyed.
+  win.on("close", () => {
+    saveSessionNow();
+    closing = true;
+  });
   win.on("focus", () => tracker.appFocus());
   win.on("blur", () => tracker.appBlur());
   win.on("closed", () => {
@@ -713,6 +784,9 @@ app.whenReady().then(() => {
 
   wireIpc();
   createWindow();
+  // Reopen last time's tabs and job (not in smoke runs; a job link wins over the saved job).
+  if (SMOKE_DIR) sessionRestored = true;
+  else restoreSession(!pendingLink);
 
   tray = new Tray(ICON_ON());
   tray.on("click", () => (win?.show(), win?.focus()));

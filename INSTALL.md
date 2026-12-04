@@ -27,6 +27,7 @@ To stop a PC from sending time, revoke it on the CRM's Workspace page, or click 
 - **Downloads** go to `Documents\DF Workspace\<Client>\<Order - Service>\`, or to `Documents\DF Workspace\Unsorted\` with no job.
 - **Private break** pauses tracking. Only the length of the break is logged.
 - **Open in Chrome:** use this if a portal doesn't work in the app. It's logged as "opened outside the app".
+- **Closing and reopening:** your open tabs and the job you were on come back when you start the app again, even after a restart. You don't need a new pairing code. Open it from the Start menu, the Desktop shortcut, or **Open the Workspace app** on the CRM's Workspace page.
 - The tray icon is always visible. Green means tracking is on, and amber means you're on a private break.
 
 ## What is and isn't recorded
