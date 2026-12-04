@@ -54,7 +54,15 @@ const IDLE_AFTER_S = 5 * 60;
 const SYNC_EVERY_MS = 60_000;
 const MAX_BACKOFF_MS = 15 * 60_000;
 
-const devTools = !app.isPackaged || process.env.DFW_DEVTOOLS === "1";
+// trim(): cmd's `set X=1 && app.exe` stores "1 " with a trailing space.
+const devTools = !app.isPackaged || process.env.DFW_DEVTOOLS?.trim() === "1";
+
+// Automatic updates stay OFF until code signing is decided: an unsigned
+// update feed would let whoever controls that URL push code to every PC.
+// New versions are installed by hand from the installer until then.
+const AUTO_UPDATE = false;
+
+const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
 
 // Government signer utilities (emSigner etc.) listen on localhost; Chromium's
 // private-network checks would block portal pages from reaching them.
@@ -340,6 +348,39 @@ function harden(): void {
 
   app.on("web-contents-created", (_e, wc) => {
     wc.on("will-attach-webview", (ev) => ev.preventDefault());
+    // F12 / Ctrl+Shift+I: DevTools for the pane in focus (only where DevTools
+    // is allowed: dev builds, or an installed build started with DFW_DEVTOOLS=1).
+    if (devTools) {
+      wc.on("before-input-event", (ev, input) => {
+        if (input.type !== "keyDown") return;
+        const k = input.key.toLowerCase();
+        if (k === "f12" || (input.control && input.shift && k === "i")) {
+          ev.preventDefault();
+          if (wc.isDevToolsOpened()) wc.closeDevTools();
+          else wc.openDevTools({ mode: "detach" });
+        }
+      });
+    }
+  });
+
+  // Signer utilities (emSigner etc.) serve https on this PC with their own
+  // self-signed certificate. Chrome asks you to accept it once; Electron has
+  // no such prompt, so accept it here, for loopback addresses in portal tabs
+  // only. Every other certificate error is still refused.
+  app.on("certificate-error", (ev, wc, url, error, _cert, callback) => {
+    let host = "";
+    try {
+      host = new URL(url).hostname;
+    } catch {
+      /* refuse */
+    }
+    if (LOOPBACK.has(host) && wc.session === portalSession()) {
+      ev.preventDefault();
+      console.warn(`[cert] accepted local signer certificate for ${host} (${error})`);
+      callback(true);
+      return;
+    }
+    callback(false);
   });
 }
 
@@ -686,7 +727,7 @@ app.whenReady().then(() => {
     void handleDeepLink(l);
   }
 
-  if (app.isPackaged) {
+  if (AUTO_UPDATE && app.isPackaged) {
     // Updates from the generic feed in package.json "publish".
     import("electron-updater")
       .then(({ autoUpdater }) => {

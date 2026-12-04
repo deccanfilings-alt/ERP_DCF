@@ -41,5 +41,15 @@ Tracking runs only while the app is open, and the CRM pane itself is not tracked
 
 ## Updates
 
-The app checks `https://crm.deccanfilings.com/workspace/updates/` every 6 hours and installs new versions on restart.
-**Not live yet:** that folder has to be set up on the server first (see the report).
+Automatic updates are **off** until we decide on code signing (an unsigned update feed could push code to every PC).
+To update, run the new `DF-Workspace-Setup-<version>.exe` over the old one. Pairing, portal logins and unsent time are kept.
+
+## Troubleshooting a portal (DevTools)
+
+1. Quit the app from the tray icon (right-click, **Quit**).
+2. Open Command Prompt and run:
+   ```
+   set DFW_DEVTOOLS=1
+   "C:\Program Files\Deccan Filings Workspace\Deccan Filings Workspace.exe"
+   ```
+3. In the portal tab, press **F12** (or Ctrl+Shift+I). Open the **Console** tab and take a screenshot of any red errors.

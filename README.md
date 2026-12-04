@@ -2,6 +2,8 @@
 
 A Windows app (Electron) with the CRM in the left pane and real browser tabs for government portals on the right.
 Browsing time is logged per job and sent to the CRM. The plan is in the CRM repo at `docs/workspace.md`.
+
+Repository: `deccanfilings-alt/ERP_DCF` (private).
 To install, see [INSTALL.md](INSTALL.md).
 
 ## Develop
@@ -19,7 +21,7 @@ Dev-only settings:
 
 - `DFW_SMOKE_DIR=<folder>` opens GST, saves pictures of the app's views and its state, then quits (it uses its own profile folder).
 - `DFW_DEV_PROTOCOL=1` registers `dfworkspace://` for the dev build.
-- `DFW_DEVTOOLS=1` enables DevTools in an installed build.
+- `DFW_DEVTOOLS=1` enables DevTools in an installed build; then F12 or Ctrl+Shift+I opens them for the pane in focus.
 
 ## Layout
 
@@ -29,7 +31,7 @@ Dev-only settings:
 | `src/shared/tracker.ts` | Events in, activity segments out (5-minute cap, idle, blur, break). |
 | `src/shared/queue.ts` | Crash-safe local journal (fsync'd JSON lines); rows are deleted after the CRM confirms them. |
 | `src/shared/links.ts` | Deep links, quick buttons, download folders, address bar. |
-| `src/main/main.ts` | Window, panes, IPC, idle watch, downloads, tray, updates. |
+| `src/main/main.ts` | Window, panes, IPC, idle watch, downloads, tray, updates (off: `AUTO_UPDATE = false` until code signing is decided). |
 | `src/main/tabs.ts` | Portal tabs (`persist:portals` session). |
 | `src/main/crm.ts` | Pairing, device token (DPAPI), job list, sync. |
 | `src/preload/ui-preload.ts` | Allow-listed IPC for the app's own UI only. |
@@ -44,3 +46,10 @@ Dev-only settings:
 - DevTools are off in installed builds unless `DFW_DEVTOOLS=1` is set.
 - Chromium's private-network checks are switched off so portal pages can reach local signer utilities (emSigner) on `localhost`.
   The trade-off: any site open in the app can also reach `localhost`. Re-check this after the DSC tests.
+
+## Updates
+
+Automatic updates are off (`AUTO_UPDATE` in `src/main/main.ts`) until code signing is decided.
+`build.publish` in `package.json` still names the feed, so `latest.yml` is produced, but the app never reads it.
+Local signer utilities (emSigner etc.) use self-signed certificates on 127.0.0.1; the app accepts those for
+loopback addresses in portal tabs only (`certificate-error` in `main.ts`). Every other certificate error is refused.
