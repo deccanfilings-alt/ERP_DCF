@@ -17,11 +17,16 @@ export const PROTOCOL = "dfworkspace";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface DeepLink {
-  jobId: string;
+  /** null for dfworkspace://open: just bring the app up (keep the current job). */
+  jobId: string | null;
   portal: QuickKey | null;
 }
 
-/** dfworkspace://job/<uuid>?portal=gst — anything else is ignored. */
+/**
+ * dfworkspace://job/<uuid>?portal=gst  -> that job, optionally a portal tab
+ * dfworkspace://open?portal=gst        -> the app, optionally a portal tab
+ * Anything else is ignored.
+ */
 export function parseDeepLink(raw: string): DeepLink | null {
   let u: URL;
   try {
@@ -32,9 +37,10 @@ export function parseDeepLink(raw: string): DeepLink | null {
   if (u.protocol !== `${PROTOCOL}:`) return null;
   // "dfworkspace://job/<id>": host "job", path "/<id>".
   const parts = [u.hostname, ...u.pathname.split("/")].filter(Boolean);
-  if (parts.length !== 2 || parts[0].toLowerCase() !== "job" || !UUID_RE.test(parts[1])) return null;
   const p = u.searchParams.get("portal");
   const portal = (QUICK_BUTTONS.find((b) => b.key === p)?.key ?? null) as QuickKey | null;
+  if (parts.length === 1 && parts[0].toLowerCase() === "open") return { jobId: null, portal };
+  if (parts.length !== 2 || parts[0].toLowerCase() !== "job" || !UUID_RE.test(parts[1])) return null;
   return { jobId: parts[1].toLowerCase(), portal };
 }
 

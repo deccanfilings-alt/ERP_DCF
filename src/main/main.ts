@@ -270,6 +270,11 @@ async function handleDeepLink(link: DeepLink): Promise<void> {
     win.show();
     win.focus();
   }
+  // "Open the app" (optionally a portal): no job lookup, no pairing needed.
+  if (!link.jobId) {
+    if (link.portal) openQuick(link.portal);
+    return;
+  }
   if (!currentPairing()) {
     pendingLink = link;
     push();
@@ -786,7 +791,7 @@ app.whenReady().then(() => {
   createWindow();
   // Reopen last time's tabs and job (not in smoke runs; a job link wins over the saved job).
   if (SMOKE_DIR) sessionRestored = true;
-  else restoreSession(!pendingLink);
+  else restoreSession(!pendingLink?.jobId);
 
   tray = new Tray(ICON_ON());
   tray.on("click", () => (win?.show(), win?.focus()));
@@ -795,7 +800,7 @@ app.whenReady().then(() => {
   watchIdle();
   scheduleSync();
 
-  if (pendingLink && currentPairing()) {
+  if (pendingLink && (currentPairing() || !pendingLink.jobId)) {
     const l = pendingLink;
     pendingLink = null;
     void handleDeepLink(l);

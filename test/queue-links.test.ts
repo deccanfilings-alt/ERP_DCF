@@ -64,9 +64,15 @@ describe("deep links", () => {
     expect(parseDeepLink(`dfworkspace://job/${id.toUpperCase()}/`)).toEqual({ jobId: id, portal: null });
     expect(parseDeepLink(`dfworkspace://job/${id}?portal=evil`)).toEqual({ jobId: id, portal: null });
   });
+  it("reads open links, with an optional portal", () => {
+    expect(parseDeepLink("dfworkspace://open")).toEqual({ jobId: null, portal: null });
+    expect(parseDeepLink("dfworkspace://open/?portal=traces")).toEqual({ jobId: null, portal: "traces" });
+    expect(parseDeepLink("dfworkspace://open?portal=evil")).toEqual({ jobId: null, portal: null });
+  });
   it("rejects anything else", () => {
     expect(parseDeepLink("dfworkspace://job/not-a-uuid")).toBeNull();
     expect(parseDeepLink(`dfworkspace://open/${id}`)).toBeNull();
+    expect(parseDeepLink("dfworkspace://close")).toBeNull();
     expect(parseDeepLink(`https://job/${id}`)).toBeNull();
     expect(parseDeepLink("garbage")).toBeNull();
   });

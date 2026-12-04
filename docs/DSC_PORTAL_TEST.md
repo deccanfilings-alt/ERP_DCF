@@ -13,7 +13,7 @@ Each portal takes about 10 minutes, so plan for about an hour.
 
 | # | Check | Done |
 |---|---|---|
-| 1 | You have installer **DF-Workspace-Setup-0.1.2.exe** or newer (F12 and local-signer support are in it). Run it over the old version. | ☐ |
+| 1 | You have installer **DF-Workspace-Setup-0.1.3.exe** or newer (F12 and local-signer support are in it). Run it over the old version. | ☐ |
 | 2 | The DSC token is plugged in, and its driver is installed (ePass, ProxKey, HYP2003 or similar). The token shows in its own tool. | ☐ |
 | 3 | The signer utilities are installed and running (tray icon visible): **emSigner** (GST, MCA, and TRACES if it asks) and **emBridge** (Income Tax). | ☐ |
 | 4 | **Baseline in Chrome:** on the same PC, the DSC step you're about to test works in normal Chrome. If it fails in Chrome too, the problem is the token, driver or utility, not the app. Fix that first. | ☐ |
