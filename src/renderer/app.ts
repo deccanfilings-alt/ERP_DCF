@@ -3,7 +3,7 @@
 
 interface TabInfo { id: number; url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean; zoom: number }
 interface Job { id: string; service_name: string; website_order_id: string; client_name: string | null; stage: string; due_date: string | null; mine: boolean }
-interface DownloadRow { id: number; name: string; state: string; received: number; total: number }
+interface DownloadRow { id: number; name: string; folder: string; state: string; received: number; total: number; at: string; missing: boolean }
 interface AppState {
   crmUrl: string;
   paired: boolean;
@@ -20,7 +20,8 @@ interface AppState {
   pending: number;
   lastSync: { at: string; ok: boolean; message: string } | null;
   downloads: DownloadRow[];
-  showDownloads: boolean;
+  downloadSummary: { active: number; percent: number | null };
+  downloadsRoot: string;
   version: string;
 }
 interface WsApi {
@@ -133,32 +134,137 @@ function render(s: AppState, dragRatio?: number): void {
     ($(id) as HTMLButtonElement | HTMLInputElement).disabled = !active;
   }
 
-  // Downloads
-  const dl = $("downloads");
-  dl.hidden = !s.showDownloads;
-  dl.replaceChildren(
+  renderDownloads(s);
+}
+
+// ---------------------------------------------------------------
+// Downloads button + panel
+// ---------------------------------------------------------------
+let dlOpen = false;
+let lastActive = 0;
+let doneFlashUntil = 0;
+
+function bytes(n: number): string {
+  if (!(n > 0)) return "0 B";
+  const u = ["B", "KB", "MB", "GB"];
+  let i = 0;
+  let v = n;
+  while (v >= 1024 && i < u.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${i === 0 ? v : v.toFixed(1).replace(/\.0$/, "")} ${u[i]}`;
+}
+
+function when(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const today = new Date().toDateString() === d.toDateString();
+  return today
+    ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+    : d.toLocaleDateString([], { day: "numeric", month: "short" });
+}
+
+/** "Client / Order - Service", from the folder under Documents\DF Workspace. */
+function place(d: DownloadRow, root: string): string {
+  const rel = d.folder.startsWith(root) ? d.folder.slice(root.length).replace(/^[\\/]+/, "") : d.folder;
+  return rel.split(/[\\/]/).filter(Boolean).join(" / ") || "DF Workspace";
+}
+
+function renderDownloads(s: AppState): void {
+  // Button: progress while running, green for a few seconds when one finishes.
+  const sum = s.downloadSummary;
+  if (sum.active < lastActive) doneFlashUntil = Date.now() + 6000;
+  lastActive = sum.active;
+  const btn = $("dl-button");
+  const badge = $("dl-badge");
+  btn.classList.toggle("busy", sum.active > 0);
+  btn.classList.toggle("done", sum.active === 0 && Date.now() < doneFlashUntil);
+  if (sum.active > 0) {
+    badge.hidden = false;
+    badge.textContent = sum.percent !== null ? `${sum.percent}%` : String(sum.active);
+    btn.title = `Downloading ${sum.active} file${sum.active === 1 ? "" : "s"}${sum.percent !== null ? `, ${sum.percent}%` : ""}`;
+  } else if (Date.now() < doneFlashUntil) {
+    badge.hidden = false;
+    badge.textContent = "✓";
+    btn.title = "Download finished. Click to see it.";
+  } else {
+    badge.hidden = true;
+    btn.title = "Downloads";
+  }
+
+  if (!dlOpen) return;
+  $("dl-empty").hidden = s.downloads.length > 0;
+  ($("dl-clear") as HTMLButtonElement).disabled = !s.downloads.some((d) => d.state !== "progressing");
+  $("dl-list").replaceChildren(
     ...s.downloads.map((d) => {
-      const row = el("div", { class: "dl" });
-      const pct = d.total > 0 ? ` ${Math.round((100 * d.received) / d.total)}%` : "";
-      row.appendChild(el("span", { class: "n", title: d.name }, d.name));
-      row.appendChild(el("span", { class: "muted" }, d.state === "completed" ? "done" : d.state === "progressing" ? `…${pct}` : d.state));
-      if (d.state === "completed") {
-        const open = el("button", { type: "button" }, "Open");
-        open.addEventListener("click", () => void bridge.invoke("download:open", { id: d.id }));
-        row.appendChild(open);
+      const li = el("li");
+      li.appendChild(el("span", { class: `n${d.missing ? " missing" : ""}`, title: d.name }, d.name));
+      const acts = el("span", { class: "acts" });
+      const button = (label: string, channel: string, title: string, cls = "") => {
+        const b = el("button", { type: "button", title, class: cls }, label);
+        b.addEventListener("click", () => void bridge.invoke(channel, { id: d.id }));
+        acts.appendChild(b);
+      };
+      let meta: string;
+      let bad = false;
+      if (d.state === "progressing") {
+        const pct = d.total > 0 ? Math.floor((100 * d.received) / d.total) : null;
+        meta = d.total > 0 ? `${bytes(d.received)} of ${bytes(d.total)} (${pct}%)` : `${bytes(d.received)} so far`;
+        button("Cancel", "download:cancel", "Stop this download", "secondary");
+      } else if (d.state === "completed" && d.missing) {
+        meta = "Moved or deleted";
+        bad = true;
+        button("Folder", "download:open-folder", "Open the folder it was saved in", "secondary");
+      } else if (d.state === "completed") {
+        meta = `${bytes(d.total || d.received)} · ${when(d.at)}`;
+        button("Open", "download:open", "Open the file");
+        button("Show in folder", "download:open-folder", "Show the file in its folder", "secondary");
+      } else {
+        meta = d.state === "cancelled" ? "Cancelled" : "Failed: download again from the portal";
+        bad = d.state !== "cancelled";
       }
-      const folder = el("button", { type: "button" }, "Open folder");
-      folder.addEventListener("click", () => void bridge.invoke("download:open-folder", { id: d.id }));
-      row.appendChild(folder);
-      return row;
+      li.appendChild(acts);
+      li.appendChild(el("span", { class: `meta${bad ? " bad" : ""}` }, meta));
+      li.appendChild(el("span", { class: "meta", title: d.folder }, place(d, s.downloadsRoot)));
+      if (d.state === "progressing" && d.total > 0) {
+        const bar = el("span", { class: "bar" });
+        const fill = el("i");
+        fill.style.width = `${Math.floor((100 * d.received) / d.total)}%`;
+        bar.appendChild(fill);
+        li.appendChild(bar);
+      }
+      return li;
     }),
-    (() => {
-      const close = el("button", { type: "button", title: "Hide downloads" }, "×");
-      close.addEventListener("click", () => void bridge.invoke("layout:downloads", { show: false }));
-      return close;
-    })(),
   );
 }
+
+function setDownloadsOpen(open: boolean): void {
+  if (open === dlOpen) return;
+  dlOpen = open;
+  $("dl-panel").hidden = !open;
+  $("dl-backdrop").hidden = !open;
+  $("dl-button").setAttribute("aria-expanded", String(open));
+  // The portal page is drawn on top of this UI, so hide it while the panel is open (the CRM stays).
+  void bridge.invoke("layout:overlay", { open, keepCrm: true });
+  if (open && state) renderDownloads(state);
+}
+
+$("dl-button").addEventListener("click", () => setDownloadsOpen(!dlOpen));
+$("dl-backdrop").addEventListener("click", () => setDownloadsOpen(false));
+$("dl-close").addEventListener("click", () => setDownloadsOpen(false));
+$("dl-root").addEventListener("click", () => void bridge.invoke("download:open-root"));
+$("dl-clear").addEventListener("click", () => void bridge.invoke("download:clear"));
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && dlOpen) setDownloadsOpen(false);
+});
+// Clear the green tick once its few seconds are up.
+setInterval(() => {
+  if (state && doneFlashUntil && Date.now() > doneFlashUntil) {
+    doneFlashUntil = 0;
+    renderDownloads(state);
+  }
+}, 1000);
 
 setInterval(() => {
   $("job-timer").textContent = state?.job ? `⏱ ${fmt(Date.now() - jobSince)}` : "";

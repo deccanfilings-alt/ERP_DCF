@@ -25,11 +25,13 @@ const CHANNELS = new Set([
   "layout:split",
   "layout:collapse",
   "layout:overlay",
-  "layout:downloads",
   "crm:reload",
   "crm:home",
   "download:open-folder",
   "download:open",
+  "download:cancel",
+  "download:open-root",
+  "download:clear",
 ]);
 
 contextBridge.exposeInMainWorld("ws", {

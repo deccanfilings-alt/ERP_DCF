@@ -52,12 +52,26 @@
           <button id="zoom-in" type="button" title="Zoom in">+</button>
           <button id="print" type="button" title="Print">Print</button>
           <button id="external" type="button" title="Open this page in Chrome (if a portal doesn't work here)">Open in Chrome</button>
+          <button id="dl-button" type="button" title="Downloads" aria-haspopup="dialog" aria-expanded="false">
+            <span class="dl-icon" aria-hidden="true">⬇</span><span id="dl-badge" class="dl-badge" hidden></span>
+          </button>
         </div>
         <div id="tab-empty" class="placeholder">
           <p>Open a portal with the buttons above.</p>
         </div>
-        <!-- Downloads bar (36px, matches DOWNLOADS_H) -->
-        <div id="downloads" hidden></div>
+        <!-- Downloads panel (the portal page is hidden while it's open) -->
+        <div id="dl-backdrop" hidden></div>
+        <div id="dl-panel" role="dialog" aria-label="Downloads" hidden>
+          <div class="dl-head">
+            <b>Downloads</b>
+            <span class="spacer"></span>
+            <button id="dl-root" type="button" title="Open Documents\DF Workspace">Open downloads folder</button>
+            <button id="dl-clear" type="button" class="secondary" title="Clear the list (files are kept)">Clear list</button>
+            <button id="dl-close" type="button" class="secondary" title="Close (Esc)">×</button>
+          </div>
+          <ul id="dl-list"></ul>
+          <p id="dl-empty" class="muted small">Nothing downloaded yet. Files from portals are saved under Documents\DF Workspace, in the job's client folder.</p>
+        </div>
       </section>
     </main>
 

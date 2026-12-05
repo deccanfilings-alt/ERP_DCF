@@ -30,6 +30,7 @@ import {
 } from "../shared/links";
 import { DurableQueue } from "../shared/queue";
 import { makeSession, parseSession } from "../shared/session";
+import { MAX_DOWNLOADS, parseDownloads, serializeDownloads, summarize, type DownloadRow } from "../shared/downloads";
 import { Tracker, type Segment } from "../shared/tracker";
 import {
   CRM_URL,
@@ -49,7 +50,6 @@ import { TabManager, portalSession, type Tab } from "./tabs";
 // ---------------------------------------------------------------
 const JOB_BAR_H = 44;
 const RIGHT_BAR_H = 80; // tab strip + address bar
-const DOWNLOADS_H = 36;
 const SPLITTER_W = 6;
 const IDLE_AFTER_S = 5 * 60;
 const SYNC_EVERY_MS = 60_000;
@@ -99,7 +99,6 @@ let splitRatio = 0.42;
 let crmCollapsed = false;
 // A dialog is open in the UI: hide the web views ("tabs" keeps the CRM visible).
 let overlay: false | "all" | "tabs" = false;
-let showDownloads = false;
 let panes = { crmW: 0, rightX: 0 };
 let job: WorkspaceJob | null = null;
 let lastSync: { at: string; ok: boolean; message: string } | null = null;
@@ -108,16 +107,9 @@ let quitting = false;
 /** Set when the window starts closing: its tabs are going away, so stop saving the session. */
 let closing = false;
 
-interface DownloadRow {
-  id: number;
-  name: string;
-  folder: string;
-  file: string;
-  state: "progressing" | "completed" | "cancelled" | "interrupted";
-  received: number;
-  total: number;
-}
 const downloads: DownloadRow[] = [];
+/** Running downloads, so the panel can cancel them. */
+const downloadItems = new Map<number, Electron.DownloadItem>();
 let nextDownloadId = 1;
 
 // ---------------------------------------------------------------
@@ -134,7 +126,7 @@ function layout(): void {
   const rightW = Math.max(0, width - rightX);
   panes = { crmW, rightX };
   const tabTop = top + RIGHT_BAR_H;
-  const tabH = Math.max(0, height - tabTop - (showDownloads ? DOWNLOADS_H : 0));
+  const tabH = Math.max(0, height - tabTop);
 
   crm.setVisible(overlay !== "all" && !crmCollapsed);
   crm.setBounds({ x: 0, y: top, width: crmW, height: bodyH });
@@ -170,8 +162,13 @@ function snapshot() {
     panes,
     pending: queue?.size ?? 0,
     lastSync,
-    downloads: downloads.slice(-8).reverse(),
-    showDownloads,
+    // Newest first; "missing" when the file was moved or deleted since.
+    downloads: downloads
+      .slice()
+      .reverse()
+      .map((d) => ({ ...d, missing: d.state === "completed" && !fs.existsSync(d.file) })),
+    downloadSummary: summarize(downloads),
+    downloadsRoot: downloadsRoot(),
     version: app.getVersion(),
   };
 }
@@ -379,18 +376,54 @@ function watchIdle(): void {
 // ---------------------------------------------------------------
 // Downloads: Documents\DF Workspace\<Client>\<Order - Service>\
 // ---------------------------------------------------------------
+const downloadsRoot = () => path.join(app.getPath("documents"), "DF Workspace");
+const downloadsFile = () => path.join(app.getPath("userData"), "downloads.json");
+let downloadsSaveTimer: NodeJS.Timeout | null = null;
+
+function loadDownloads(): void {
+  try {
+    for (const r of parseDownloads(fs.readFileSync(downloadsFile(), "utf8"))) downloads.push({ ...r, id: nextDownloadId++ });
+  } catch {
+    /* none yet */
+  }
+}
+
+function saveDownloadsSoon(): void {
+  if (downloadsSaveTimer) return;
+  downloadsSaveTimer = setTimeout(() => {
+    downloadsSaveTimer = null;
+    try {
+      const tmp = `${downloadsFile()}.tmp`;
+      fs.writeFileSync(tmp, serializeDownloads(downloads));
+      fs.renameSync(tmp, downloadsFile());
+    } catch (e) {
+      console.warn("[downloads] list not saved:", (e as Error).message);
+    }
+  }, 500);
+}
+
 function wireDownloads(): void {
+  loadDownloads();
   portalSession().on("will-download", (_e, item) => {
-    const dir = path.join(app.getPath("documents"), "DF Workspace", ...downloadFolderParts(job));
+    const dir = path.join(downloadsRoot(), ...downloadFolderParts(job));
     fs.mkdirSync(dir, { recursive: true });
     const name = uniqueFileName(item.getFilename(), (n) => fs.existsSync(path.join(dir, n)));
     const file = path.join(dir, name);
     item.setSavePath(file);
-    const row: DownloadRow = { id: nextDownloadId++, name, folder: dir, file, state: "progressing", received: 0, total: item.getTotalBytes() };
+    const row: DownloadRow = {
+      id: nextDownloadId++,
+      name,
+      folder: dir,
+      file,
+      state: "progressing",
+      received: 0,
+      total: item.getTotalBytes(),
+      at: new Date().toISOString(),
+    };
     downloads.push(row);
-    if (downloads.length > 50) downloads.shift();
-    showDownloads = true;
-    layout();
+    if (downloads.length > MAX_DOWNLOADS) downloads.shift();
+    downloadItems.set(row.id, item);
+    saveDownloadsSoon();
     push();
     item.on("updated", (_ev, state) => {
       row.state = state === "interrupted" ? "interrupted" : "progressing";
@@ -400,6 +433,8 @@ function wireDownloads(): void {
     item.once("done", (_ev, state) => {
       row.state = state;
       row.received = item.getReceivedBytes();
+      downloadItems.delete(row.id);
+      saveDownloadsSoon();
       push();
     });
   });
@@ -592,21 +627,32 @@ function wireIpc(): void {
     overlay = a.open !== true ? false : a.keepCrm === true ? "tabs" : "all";
     layout();
   });
-  handle("layout:downloads", (a) => {
-    showDownloads = a.show === true;
-    layout();
-    push();
-  });
   handle("crm:reload", () => crm?.webContents.reload());
   handle("crm:home", () => void crm?.webContents.loadURL(CRM_URL).catch(() => undefined));
 
   handle("download:open-folder", (a) => {
     const d = downloads.find((x) => x.id === num(a.id));
-    if (d) shell.showItemInFolder(d.file);
+    if (!d) return;
+    if (fs.existsSync(d.file)) shell.showItemInFolder(d.file);
+    else if (fs.existsSync(d.folder)) void shell.openPath(d.folder);
   });
   handle("download:open", (a) => {
     const d = downloads.find((x) => x.id === num(a.id));
-    if (d && d.state === "completed") void shell.openPath(d.file);
+    if (d && d.state === "completed" && fs.existsSync(d.file)) void shell.openPath(d.file);
+  });
+  handle("download:cancel", (a) => {
+    downloadItems.get(num(a.id))?.cancel();
+  });
+  handle("download:open-root", () => {
+    fs.mkdirSync(downloadsRoot(), { recursive: true });
+    void shell.openPath(downloadsRoot());
+  });
+  /** Clears the list only; the files stay where they are. Running downloads stay. */
+  handle("download:clear", () => {
+    const keep = downloads.filter((d) => d.state === "progressing");
+    downloads.splice(0, downloads.length, ...keep);
+    saveDownloadsSoon();
+    push();
   });
 }
 
@@ -831,6 +877,15 @@ app.on("before-quit", (e) => {
   } catch {
     /* still quit */
   }
+  // Save the downloads list now rather than in half a second.
+  if (downloadsSaveTimer) {
+    clearTimeout(downloadsSaveTimer);
+    try {
+      fs.writeFileSync(downloadsFile(), serializeDownloads(downloads));
+    } catch {
+      /* still quit */
+    }
+  }
   const done = () => {
     queue?.close();
     app.exit(0);
@@ -859,6 +914,16 @@ async function smoke(dir: string): Promise<void> {
     } catch (e) {
       console.log(`[smoke] capture ${name} failed: ${(e as Error).message}`);
     }
+  }
+  // Downloads panel open, as a second picture of the app's own UI.
+  try {
+    await ui?.webContents.executeJavaScript(
+      'document.getElementById("overlay").hidden = true; document.getElementById("dl-button").click()',
+    );
+    await wait(800);
+    if (ui) fs.writeFileSync(path.join(dir, "ui-downloads.png"), (await ui.webContents.capturePage()).toPNG());
+  } catch (e) {
+    console.log(`[smoke] downloads capture failed: ${(e as Error).message}`);
   }
   win?.setAlwaysOnTop(false);
   fs.writeFileSync(path.join(dir, "state.json"), JSON.stringify(snapshot(), null, 2));

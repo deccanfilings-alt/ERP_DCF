@@ -26,6 +26,8 @@ To stop a PC from sending time, revoke it on the CRM's Workspace page, or click 
   The **Open in Workspace** buttons on a CRM job open the job straight in the app, with the right portal.
 - **Portal buttons:** GST, Income Tax, MCA, TRACES and Google open as tabs on the right. Portal logins are remembered.
 - **Downloads** go to `Documents\DF Workspace\<Client>\<Order - Service>\`, or to `Documents\DF Workspace\Unsorted\` with no job.
+  The **⬇ button** at the top right of the address bar shows progress and turns green when a file is done.
+  Click it to see all downloads (kept after a restart): **Open**, **Show in folder**, **Cancel**, or **Open downloads folder**.
 - **Private break** pauses tracking. Only the length of the break is logged.
 - **Open in Chrome:** use this if a portal doesn't work in the app. It's logged as "opened outside the app".
 - **Closing and reopening:** your open tabs and the job you were on come back when you start the app again, even after a restart. You don't need a new pairing code. Open it from the Start menu, the Desktop shortcut, or the **Workspace app** button at the top of any CRM page. That button can also open GST, Income Tax, MCA or TRACES straight in the app.
