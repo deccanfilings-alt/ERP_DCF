@@ -730,6 +730,23 @@ function updateTray(): void {
 }
 
 // ---------------------------------------------------------------
+// Start with Windows: on by default. Turned on once per Windows user (the
+// first run of a version that has this); after that the tray tick decides,
+// so someone who turns it off keeps it off. Installed builds only.
+// ---------------------------------------------------------------
+function enableAutoStartOnce(): void {
+  if (!app.isPackaged) return;
+  const marker = path.join(app.getPath("userData"), "autostart-default-applied");
+  if (fs.existsSync(marker)) return;
+  try {
+    app.setLoginItemSettings({ openAtLogin: true });
+    fs.writeFileSync(marker, new Date().toISOString());
+  } catch (err) {
+    console.warn("[autostart] could not turn on:", err instanceof Error ? err.message : err);
+  }
+}
+
+// ---------------------------------------------------------------
 // Start
 // ---------------------------------------------------------------
 function createWindow(): void {
@@ -867,6 +884,7 @@ app.whenReady().then(() => {
   if (SMOKE_DIR) sessionRestored = true;
   else restoreSession(!pendingLink?.jobId);
 
+  enableAutoStartOnce();
   tray = new Tray(ICON_ON());
   tray.on("click", () => (win?.show(), win?.focus()));
   updateTray();
