@@ -44,6 +44,7 @@ To stop a PC from sending time, revoke it on the CRM's Workspace page, or click 
 | The **number** of mouse clicks in website tabs (from version 0.1.7) | Where you clicked, what you clicked on, or any text on the page |
 
 Tracking runs only while the app is open, and the CRM pane itself is not tracked.
+Only the firm's **owners** can see recorded time in the CRM. Team Leaders and staff can't, not even their own.
 Clicks are not counted in the CRM pane, during a private break, or while the PC is idle.
 
 **Before installing 0.1.7 or later:** staff must be told that click counts are recorded (update the monitoring policy they signed).
