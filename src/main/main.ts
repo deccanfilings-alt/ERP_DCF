@@ -25,6 +25,7 @@ import {
   downloadFolderParts,
   isWebUrl,
   parseDeepLink,
+  pickDownloadsRoot,
   uniqueFileName,
   type DeepLink,
 } from "../shared/links";
@@ -374,9 +375,25 @@ function watchIdle(): void {
 }
 
 // ---------------------------------------------------------------
-// Downloads: Documents\DF Workspace\<Client>\<Order - Service>\
+// Downloads: C:\DF Workspace\<Client>\<Order - Service>\
+// (a local folder, not OneDrive). Falls back to Documents\DF Workspace if
+// C:\DF Workspace can't be created or written.
 // ---------------------------------------------------------------
-const downloadsRoot = () => path.join(app.getPath("documents"), "DF Workspace");
+let downloadsRootCache: string | null = null;
+function canWriteDir(dir: string): boolean {
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.accessSync(dir, fs.constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+const downloadsRoot = (): string =>
+  (downloadsRootCache ??= pickDownloadsRoot(
+    [path.join(path.parse(app.getPath("home")).root, "DF Workspace"), path.join(app.getPath("documents"), "DF Workspace")],
+    canWriteDir,
+  ));
 const downloadsFile = () => path.join(app.getPath("userData"), "downloads.json");
 let downloadsSaveTimer: NodeJS.Timeout | null = null;
 

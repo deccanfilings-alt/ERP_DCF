@@ -19,7 +19,7 @@ Each portal takes about 10 minutes, so plan for about an hour.
 | 4 | **Baseline in Chrome:** on the same PC, the DSC step you're about to test works in normal Chrome. If it fails in Chrome too, the problem is the token, driver or utility, not the app. Fix that first. | ☐ |
 | 5 | Start the app with DevTools on: quit it from the tray (right-click, **Quit**), open Command Prompt, and run the two lines below. | ☐ |
 | 6 | In the app, set **Working on** to **None**, or to a job whose name starts with "TEST –". | ☐ |
-| 7 | Make a folder for evidence: `Documents\DF Workspace\DSC test <date>\`. | ☐ |
+| 7 | Make a folder for evidence: `C:\DF Workspace\DSC test <date>\`. | ☐ |
 
 ```
 set DFW_DEVTOOLS=1
@@ -55,7 +55,7 @@ Signer: **emSigner**. Use a client whose DSC is already registered on GST.
 |---|---|---|---|
 | 1 | Click **GST** in the app. Log in (username, password, captcha). | Dashboard opens, and you stay logged in when you move between pages. | ☐ Pass ☐ Fail |
 | 2 | **Services → Returns → View Filed Returns**. Pick a past period and open the list. | The list loads. | ☐ ☐ |
-| 3 | Download one filed return PDF from that list. | The file is saved under `Documents\DF Workspace\…`. | ☐ ☐ |
+| 3 | Download one filed return PDF from that list. | The file is saved under `C:\DF Workspace\…`. | ☐ ☐ |
 | 4 | **My Profile → Register / Update DSC**. | The page finds emSigner (no "emSigner not running / not installed" message) and lists the certificate on the token. | ☐ ☐ |
 | 5 | **Stop.** Click **Cancel** or close the certificate dialog. Do **not** click Proceed or Sign. | Nothing was registered or changed. | ☐ |
 | 6 | Log out. | | ☐ |
@@ -73,7 +73,7 @@ Signer: **emBridge** (the portal offers to download it if it's missing).
 |---|---|---|---|
 | 1 | Click **Income Tax**. Log in with user ID and password. | Dashboard opens. | ☐ Pass ☐ Fail |
 | 2 | **e-File → Income Tax Returns → View Filed Returns**. | The list loads. | ☐ ☐ |
-| 3 | Download one ITR-V or acknowledgement PDF. | The file is saved under `Documents\DF Workspace\…`. | ☐ ☐ |
+| 3 | Download one ITR-V or acknowledgement PDF. | The file is saved under `C:\DF Workspace\…`. | ☐ ☐ |
 | 4 | Log out. On the login page, enter a user ID whose DSC is registered and choose the **DSC** login option. | The page finds emBridge and shows the certificate on the token. | ☐ ☐ |
 | 5 | Complete the DSC login (this only logs in; nothing is filed). | Dashboard opens. | ☐ ☐ |
 | 6 | **My Profile → Register DSC:** open the page only. | The page finds emBridge. Then **Cancel**. Don't re-register. | ☐ ☐ |
@@ -125,7 +125,7 @@ Signer: whichever utility TRACES asks for on its DSC page (note which one it nam
 | # | Check | Done |
 |---|---|---|
 | 1 | In the CRM, open **Workspace**. Today shows time on the GST, Income Tax, MCA and TRACES portals, and each Chrome hand-off shows as "opened outside the app". | ☐ |
-| 2 | Downloads are in `Documents\DF Workspace\…` (in the TEST job's folder, or `Unsorted`). Delete them if they're not needed. | ☐ |
+| 2 | Downloads are in `C:\DF Workspace\…` (in the TEST job's folder, or `Unsorted`). Delete them if they're not needed. | ☐ |
 | 3 | Quit the app from the tray and start it normally from the Start menu (DevTools off again). | ☐ |
 | 4 | Send the filled-in tables and the evidence folder to whoever is fixing the app. | ☐ |
 

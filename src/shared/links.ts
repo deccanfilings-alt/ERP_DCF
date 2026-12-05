@@ -78,7 +78,17 @@ export interface JobInfo {
 }
 
 /**
- * Folder parts under Documents\DF Workspace for a download:
+ * Where downloads go: the first folder that can be used. The app tries
+ * C:\DF Workspace first (outside OneDrive), then Documents\DF Workspace.
+ * If none can be used, the last one is returned anyway.
+ */
+export function pickDownloadsRoot(candidates: readonly string[], usable: (dir: string) => boolean): string {
+  for (const dir of candidates) if (usable(dir)) return dir;
+  return candidates[candidates.length - 1];
+}
+
+/**
+ * Folder parts under C:\DF Workspace for a download:
  * [<Client>, <Order - Service>] with an active job, else ["Unsorted"].
  */
 export function downloadFolderParts(job: JobInfo | null): string[] {

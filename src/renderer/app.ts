@@ -165,7 +165,7 @@ function when(iso: string): string {
     : d.toLocaleDateString([], { day: "numeric", month: "short" });
 }
 
-/** "Client / Order - Service", from the folder under Documents\DF Workspace. */
+/** "Client / Order - Service", from the folder under the downloads root (C:\DF Workspace). */
 function place(d: DownloadRow, root: string): string {
   const rel = d.folder.startsWith(root) ? d.folder.slice(root.length).replace(/^[\\/]+/, "") : d.folder;
   return rel.split(/[\\/]/).filter(Boolean).join(" / ") || "DF Workspace";

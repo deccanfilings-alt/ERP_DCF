@@ -25,7 +25,7 @@ To stop a PC from sending time, revoke it on the CRM's Workspace page, or click 
 - **Working on:** click **Change** to pick the job you're working on, or **None** for general work.
   The **Open in Workspace** buttons on a CRM job open the job straight in the app, with the right portal.
 - **Portal buttons:** GST, Income Tax, MCA, TRACES and Google open as tabs on the right. Portal logins are remembered.
-- **Downloads** go to `Documents\DF Workspace\<Client>\<Order - Service>\`, or to `Documents\DF Workspace\Unsorted\` with no job.
+- **Downloads** go to `C:\DF Workspace\<Client>\<Order - Service>\`, or to `C:\DF Workspace\Unsorted\` with no job. If that folder can't be created, the app uses `Documents\DF Workspace` instead. Files downloaded before version 0.1.5 stay in `Documents\DF Workspace`.
   The **⬇ button** at the top right of the address bar shows progress and turns green when a file is done.
   Click it to see all downloads (kept after a restart): **Open**, **Show in folder**, **Cancel**, or **Open downloads folder**.
 - **Private break** pauses tracking. Only the length of the break is logged.
