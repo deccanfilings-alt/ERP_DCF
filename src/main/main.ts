@@ -693,8 +693,19 @@ function dot(r: number, g: number, b: number): NativeImage {
   }
   return nativeImage.createFromBitmap(buf, { width: size, height: size });
 }
-const ICON_ON = () => dot(22, 163, 74);
-const ICON_PAUSED = () => dot(217, 119, 6);
+// The app icon with a green (tracking) or amber (break) dot; Electron picks
+// the @2x file on high-DPI screens. The plain dot is only a fallback.
+const asset = (f: string) => path.join(__dirname, "..", "assets", f);
+function trayImage(file: string, r: number, g: number, b: number): NativeImage {
+  const img = nativeImage.createFromPath(asset(file));
+  return img.isEmpty() ? dot(r, g, b) : img;
+}
+const ICON_ON = () => trayImage("tray-on.png", 22, 163, 74);
+const ICON_PAUSED = () => trayImage("tray-break.png", 217, 119, 6);
+const APP_ICON = () => {
+  const img = nativeImage.createFromPath(asset("icon.png"));
+  return img.isEmpty() ? ICON_ON() : img;
+};
 
 function updateTray(): void {
   if (!tray) return;
@@ -729,7 +740,7 @@ function createWindow(): void {
     minWidth: 900,
     minHeight: 600,
     title: "Deccan Filings Workspace",
-    icon: ICON_ON(),
+    icon: APP_ICON(),
     show: false,
   });
   win.setMenuBarVisibility(false);
