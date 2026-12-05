@@ -4,7 +4,8 @@
 
 ## 1. Run the installer
 
-1. Copy `DF-Workspace-Setup-<version>.exe` to the PC.
+1. On the PC, sign in to the CRM in Chrome and click **Workspace app → Download the app (Windows)** in the header
+   (or **Download the app** on the Workspace page). Or copy `DF-Workspace-Setup-<version>.exe` to the PC.
 2. Double-click it. Windows may show **"Windows protected your PC"**, because the app is not code-signed yet.
    Click **More info** and then **Run anyway**.
 3. Allow the admin prompt. The app installs for all users of the PC and adds Desktop and Start Menu shortcuts.
@@ -43,7 +44,8 @@ Tracking runs only while the app is open, and the CRM pane itself is not tracked
 ## Updates
 
 Automatic updates are **off** until we decide on code signing (an unsigned update feed could push code to every PC).
-To update, run the new `DF-Workspace-Setup-<version>.exe` over the old one. Pairing, portal logins and unsent time are kept.
+To update, download the new installer from the CRM and run it over the old one.
+To publish a new version for download: in the CRM repo, `node scripts/upload-workspace-installer.mjs "<path to the .exe>"`. Pairing, portal logins and unsent time are kept.
 
 ## Troubleshooting a portal (DevTools)
 
