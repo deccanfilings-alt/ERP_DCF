@@ -25,6 +25,8 @@ export interface TabEvents {
   navigated(tab: Tab): void;
   titled(tab: Tab): void;
   focused(tab: Tab): void;
+  /** A mouse button was pressed in the tab (counted, nothing else kept). */
+  clicked(tab: Tab): void;
   closed(tabId: number): void;
   /** A link or pop-up asked for a new window: open it as a tab. */
   openTab(url: string): void;
@@ -151,6 +153,12 @@ export class TabManager {
     wc.on("did-start-loading", changed);
     wc.on("did-stop-loading", changed);
     wc.on("focus", () => this.events.focused(tab));
+    // Click counts: seen in the main process, nothing is injected into the
+    // page. Only the fact that a button went down is passed on: never the
+    // position, the element or any text.
+    wc.on("input-event", (_e, input) => {
+      if (input.type === "mouseDown") this.events.clicked(tab);
+    });
     wc.on("zoom-changed", (_e, dir) => {
       wc.setZoomLevel(Math.max(-5, Math.min(5, wc.getZoomLevel() + (dir === "in" ? 0.5 : -0.5))));
       changed();

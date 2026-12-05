@@ -10,6 +10,8 @@ import { cleanTitle, cleanUrl, DEFAULT_RULES, type Category, type CategoryRules 
  *
  * Everything that leaves this class has been through the privacy rules
  * (domain + masked path for portals only, masked title for portals only).
+ * Clicks are a plain count of mouse-button presses in the focused portal
+ * tab while a segment is active: never where, never what.
  * Pure logic with an injectable clock, so it is unit-tested.
  */
 
@@ -24,6 +26,8 @@ export interface Segment {
   ended_at: string;
   active_seconds: number;
   idle_seconds: number;
+  /** Mouse-button presses in the tab during the segment (count only). */
+  clicks: number;
 }
 
 export interface TrackerOptions {
@@ -44,6 +48,7 @@ interface Open {
   category: Category;
   job: string | null;
   start: number;
+  clicks: number;
 }
 
 export class Tracker {
@@ -101,6 +106,15 @@ export class Tracker {
     if (this.tab?.id !== tabId) return;
     this.tab.title = title;
     if (this.open) this.open.title = cleanTitle(title, this.open.category);
+  }
+
+  /**
+   * A mouse button was pressed in a portal tab. Counted only for the tab in
+   * focus, while a segment is open and active (not idle, not on a break).
+   */
+  click(tabId: number): void {
+    if (this.tab?.id !== tabId || !this.open || this.open.kind !== "active") return;
+    this.open.clicks++;
   }
 
   /** A tab was closed: if it was the focused one, its time ends now. */
@@ -161,6 +175,7 @@ export class Tracker {
         ended_at: new Date(end).toISOString(),
         active_seconds: Math.round((end - start) / 1000),
         idle_seconds: 0,
+        clicks: 0,
       });
     }
     this.reconcile();
@@ -182,6 +197,7 @@ export class Tracker {
       ended_at: at,
       active_seconds: 0,
       idle_seconds: 0,
+      clicks: 0,
     });
   }
 
@@ -210,7 +226,7 @@ export class Tracker {
     }
   }
 
-  private wanted(): Omit<Open, "start"> | null {
+  private wanted(): Omit<Open, "start" | "clicks"> | null {
     if (this.breakStart !== null || !this.tab) return null;
     if (!this.appFocused && (this.blurAt === null || this.now() - this.blurAt > this.graceMs)) return null;
     const c = cleanUrl(this.tab.url, this.rules);
@@ -236,7 +252,7 @@ export class Tracker {
     }
     const t = this.now();
     this.close(t);
-    if (w) this.open = { ...w, start: t };
+    if (w) this.open = { ...w, start: t, clicks: 0 };
   }
 
   /** End the open segment at `at`; `idleTailMs` of its end was really idle. */
@@ -266,6 +282,7 @@ export class Tracker {
       ended_at: new Date(end).toISOString(),
       active_seconds: active,
       idle_seconds: idle,
+      clicks: o.clicks,
     });
   }
 }

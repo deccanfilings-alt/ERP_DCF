@@ -813,6 +813,7 @@ function createWindow(): void {
       navigated: (t) => tracker.navigate(t.id, t.view.webContents.getURL()),
       titled: (t) => tracker.title(t.id, t.view.webContents.getTitle()),
       focused: (t) => focusTab(t),
+      clicked: (t) => tracker.click(t.id),
       closed: (id) => tracker.tabClosed(id),
       openTab: (url) => {
         const t = tabs.create(url);

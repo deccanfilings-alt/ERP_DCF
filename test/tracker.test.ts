@@ -37,8 +37,53 @@ describe("Tracker", () => {
         ended_at: "2026-12-04T04:01:30.000Z",
         active_seconds: 90,
         idle_seconds: 0,
+        clicks: 0,
       },
     ]);
+  });
+
+  it("counts clicks in the focused portal tab: a number, nothing else", () => {
+    tr.focusTab(GST);
+    tr.click(1);
+    tr.click(1);
+    tr.click(2); // another tab: not counted
+    at(30);
+    tr.click(1);
+    tr.flush();
+    expect(out[0].clicks).toBe(3);
+    // The segment carries no click detail beyond the count.
+    expect(Object.keys(out[0]).sort()).toEqual(
+      ["active_seconds", "category", "clicks", "domain", "ended_at", "id", "idle_seconds", "job_id", "path", "started_at", "title"].sort(),
+    );
+  });
+
+  it("starts each segment at 0 and splits clicks with the segment", () => {
+    tr.focusTab(GST);
+    tr.click(1);
+    at(10);
+    tr.focusTab(YT);
+    tr.click(2);
+    tr.click(2);
+    at(20);
+    tr.flush();
+    expect(out.map((s) => s.clicks)).toEqual([1, 2]);
+  });
+
+  it("doesn't count in the CRM pane, on a break, or while idle", () => {
+    tr.focusTab(null); // CRM pane
+    tr.click(1);
+    tr.focusTab(GST);
+    tr.startBreak();
+    tr.click(1);
+    at(60);
+    tr.endBreak();
+    at(70);
+    tr.idleStart(0);
+    tr.click(1);
+    at(400);
+    tr.idleEnd();
+    tr.flush();
+    expect(out.every((s) => s.clicks === 0)).toBe(true);
   });
 
   it("keeps non-portal sites to the domain only", () => {

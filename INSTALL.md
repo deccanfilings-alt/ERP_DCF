@@ -41,8 +41,12 @@ To stop a PC from sending time, revoke it on the CRM's Workspace page, or click 
 | Site (domain) and time per job; idle time | Keystrokes, form fields, passwords |
 | For government portals: the page path (no `?query`) and page title, with PAN, Aadhaar, phone, e-mail and GSTIN masked | Page contents, screenshots, the clipboard, cookies |
 | Private breaks (length only) | Search terms, and full addresses of non-portal sites |
+| The **number** of mouse clicks in website tabs (from version 0.1.7) | Where you clicked, what you clicked on, or any text on the page |
 
 Tracking runs only while the app is open, and the CRM pane itself is not tracked.
+Clicks are not counted in the CRM pane, during a private break, or while the PC is idle.
+
+**Before installing 0.1.7 or later:** staff must be told that click counts are recorded (update the monitoring policy they signed).
 
 ## Updates
 
