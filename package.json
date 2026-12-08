@@ -1,7 +1,7 @@
 {
   "name": "df-workspace",
   "productName": "Deccan Filings Workspace",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "private": true,
   "description": "Deccan Filings Workspace: the CRM and government portals side by side, with time logged per job.",
   "author": "Deccan Filings",
@@ -34,13 +34,12 @@
       "icon": "build/icon.ico"
     },
     "nsis": {
-      "oneClick": false,
-      "perMachine": true,
-      "allowElevation": true,
-      "allowToChangeInstallationDirectory": false,
+      "oneClick": true,
+      "perMachine": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Deccan Filings Workspace"
+      "shortcutName": "Deccan Filings Workspace",
+      "runAfterFinish": true
     },
     "protocols": [
       {
@@ -49,16 +48,7 @@
           "dfworkspace"
         ]
       }
-    ],
-    "publish": [
-      {
-        "provider": "generic",
-        "url": "https://crm.deccanfilings.com/workspace/updates/"
-      }
     ]
-  },
-  "dependencies": {
-    "electron-updater": "^6.8.11"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

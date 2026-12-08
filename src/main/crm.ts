@@ -111,6 +111,15 @@ export async function pair(code: string): Promise<Pairing> {
 
 export class UnpairedError extends Error {}
 
+/** The CRM's newest signed installer (raw; check it with parseManifest), or null if none / not paired. */
+export async function fetchUpdateManifest(): Promise<unknown | null> {
+  if (!token) return null;
+  const res = await call("/api/workspace/app-update");
+  if (res.status === 404 || res.status === 401) return null;
+  if (!res.ok) throw new Error(await errorOf(res, "Update check failed"));
+  return res.json();
+}
+
 export async function listJobs(opts: { scope?: "mine" | "all"; q?: string; id?: string }): Promise<WorkspaceJob[]> {
   if (!token) throw new UnpairedError("Not paired");
   const p = new URLSearchParams();

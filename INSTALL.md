@@ -8,7 +8,13 @@
    (or **Download the app** on the Workspace page). Or copy `DF-Workspace-Setup-<version>.exe` to the PC.
 2. Double-click it. Windows may show **"Windows protected your PC"**, because the app is not code-signed yet.
    Click **More info** and then **Run anyway**.
-3. Allow the admin prompt. The app installs for all users of the PC and adds Desktop and Start Menu shortcuts.
+3. It installs straight away for the signed-in Windows user (no admin password, from version 0.1.8),
+   adds Desktop and Start Menu shortcuts, and opens.
+
+**PCs that have 0.1.7 or older (once only):** those versions installed for all users. Before installing 0.1.8:
+open **Windows Settings → Apps → Installed apps**, find **Deccan Filings Workspace**, choose **Uninstall**
+(this needs the admin password, one last time), then install 0.1.8 as above.
+Pairing, portal logins, unsent time, the downloads list and `C:\DF Workspace` are kept: they live in the user's profile.
 
 ## 2. Pair the app with the CRM (once per PC and person)
 
@@ -51,9 +57,23 @@ Clicks are not counted in the CRM pane, during a private break, or while the PC 
 
 ## Updates
 
-Automatic updates are **off** until we decide on code signing (an unsigned update feed could push code to every PC).
-To update, download the new installer from the CRM and run it over the old one.
-To publish a new version for download: in the CRM repo, `node scripts/upload-workspace-installer.mjs "<path to the .exe>"`. Pairing, portal logins and unsent time are kept.
+From **0.1.8** the app updates itself:
+
+1. A paired app checks the CRM a minute after it starts and then every 4 hours.
+2. If there's a newer version, it downloads it in the background.
+3. It shows **"Version x.y.z is ready"** with **Restart now** / **Later**. **Later** installs it the next time the app is closed
+   (the tray menu also has **Restart to update**).
+4. The update installs silently in under a minute and the app reopens, with its tabs and job.
+
+**Safety:** the app installs an update only if it was signed with the update key and the file matches the signed
+checksum. The private key is only on the publisher's PC (`%USERPROFILE%\.dfw-signing\workspace-update-key.pem`,
+never in Git). The app carries the public key. So someone who got into the CRM or the storage bucket still couldn't
+push a fake update. **Keep a backup copy of the private key** (e.g. on a USB stick in a safe place). Without it, new
+versions can't update themselves, and every PC would need one manual install of a version with a new key.
+
+**To publish a new version:** build it (`npm run dist` here), then in the CRM repo run
+`node scripts/upload-workspace-installer.mjs "<path to the .exe>"`. The script signs it with the key; it refuses to
+upload without one. Staff can also still download the installer from the CRM and run it over the old one.
 
 ## Troubleshooting a portal (DevTools)
 
@@ -61,6 +81,6 @@ To publish a new version for download: in the CRM repo, `node scripts/upload-wor
 2. Open Command Prompt and run:
    ```
    set DFW_DEVTOOLS=1
-   "C:\Program Files\Deccan Filings Workspace\Deccan Filings Workspace.exe"
+   "%LOCALAPPDATA%\Programs\Deccan Filings Workspace\Deccan Filings Workspace.exe"
    ```
 3. In the portal tab, press **F12** (or Ctrl+Shift+I). Open the **Console** tab and take a screenshot of any red errors.

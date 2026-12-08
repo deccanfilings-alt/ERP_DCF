@@ -45,6 +45,7 @@ import {
   type WorkspaceJob,
 } from "./crm";
 import { TabManager, portalSession, type Tab } from "./tabs";
+import { Updater } from "./updater";
 
 // ---------------------------------------------------------------
 // Constants (the UI renders bars with the same heights)
@@ -58,11 +59,6 @@ const MAX_BACKOFF_MS = 15 * 60_000;
 
 // trim(): cmd's `set X=1 && app.exe` stores "1 " with a trailing space.
 const devTools = !app.isPackaged || process.env.DFW_DEVTOOLS?.trim() === "1";
-
-// Automatic updates stay OFF until code signing is decided: an unsigned
-// update feed would let whoever controls that URL push code to every PC.
-// New versions are installed by hand from the installer until then.
-const AUTO_UPDATE = false;
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
 
@@ -92,6 +88,7 @@ let win: BaseWindow | null = null;
 let ui: WebContentsView | null = null;
 let crm: WebContentsView | null = null;
 let tray: Tray | null = null;
+let updater: Updater | null = null;
 let tabs: TabManager;
 let tracker: Tracker;
 let queue: DurableQueue<Segment>;
@@ -721,8 +718,11 @@ function updateTray(): void {
         label: "Start with Windows",
         type: "checkbox",
         checked: app.getLoginItemSettings().openAtLogin,
-        click: (m) => app.setLoginItemSettings({ openAtLogin: m.checked }),
+        click: (m) => setAutoStart(m.checked),
       },
+      ...(updater?.pendingVersion
+        ? [{ label: `Restart to update to ${updater.pendingVersion}`, click: () => restartToUpdate() }]
+        : []),
       { label: "Show", click: () => (win?.show(), win?.focus()) },
       { label: "Quit", click: () => app.quit() },
     ]),
@@ -730,20 +730,63 @@ function updateTray(): void {
 }
 
 // ---------------------------------------------------------------
+// Updates: the app downloads and checks new versions itself (updater.ts).
+// ---------------------------------------------------------------
+function restartToUpdate(): void {
+  if (updater?.launchInstaller(true)) app.quit();
+}
+
+function offerUpdate(version: string): void {
+  updateTray();
+  const opts = {
+    type: "info" as const,
+    title: "Deccan Filings Workspace",
+    message: `Version ${version} is ready`,
+    detail: "Restart now to update (takes under a minute; your tabs and job come back). Or choose Later: it updates the next time you close the app.",
+    buttons: ["Restart now", "Later"],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+  };
+  void (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts)).then((r) => {
+    if (r.response === 0) restartToUpdate();
+  });
+}
+
+// ---------------------------------------------------------------
 // Start with Windows: on by default. Turned on once per Windows user (the
 // first run of a version that has this); after that the tray tick decides,
 // so someone who turns it off keeps it off. Installed builds only.
 // ---------------------------------------------------------------
+// The marker holds the person's choice: "off" after they untick it, anything
+// else means on. On every start an "on" choice is applied again, so it keeps
+// pointing at this copy of the app (the install folder moved in 0.1.8).
+const autoStartMarker = () => path.join(app.getPath("userData"), "autostart-default-applied");
+
+function setAutoStart(on: boolean): void {
+  try {
+    app.setLoginItemSettings({ openAtLogin: on });
+    fs.writeFileSync(autoStartMarker(), on ? `on ${new Date().toISOString()}` : "off");
+  } catch (err) {
+    console.warn("[autostart] could not change:", err instanceof Error ? err.message : err);
+  }
+}
+
 function enableAutoStartOnce(): void {
   if (!app.isPackaged) return;
-  const marker = path.join(app.getPath("userData"), "autostart-default-applied");
-  if (fs.existsSync(marker)) return;
+  let choice = "";
   try {
-    app.setLoginItemSettings({ openAtLogin: true });
-    fs.writeFileSync(marker, new Date().toISOString());
-  } catch (err) {
-    console.warn("[autostart] could not turn on:", err instanceof Error ? err.message : err);
+    choice = fs.readFileSync(autoStartMarker(), "utf8").trim();
+  } catch {
+    /* first run: default on */
   }
+  if (choice === "off") return;
+  const now = app.getLoginItemSettings();
+  if (now.openAtLogin) return; // already set for this copy of the app
+  if (!choice || choice.startsWith("on ")) return setAutoStart(true);
+  // Marker from before 0.1.8 (a date): unticking wasn't recorded then, so turn
+  // it on only if the old copy's start-up entry is still there and enabled.
+  if ((now.launchItems ?? []).some((i) => i.enabled)) setAutoStart(true);
 }
 
 // ---------------------------------------------------------------
@@ -899,16 +942,10 @@ app.whenReady().then(() => {
     void handleDeepLink(l);
   }
 
-  if (AUTO_UPDATE && app.isPackaged) {
-    // Updates from the generic feed in package.json "publish".
-    import("electron-updater")
-      .then(({ autoUpdater }) => {
-        autoUpdater.logger = null;
-        const check = () => autoUpdater.checkForUpdatesAndNotify().catch((e: Error) => console.warn("[update]", e.message));
-        void check();
-        setInterval(check, 6 * 60 * 60 * 1000).unref();
-      })
-      .catch((e: Error) => console.warn("[update] unavailable:", e.message));
+  // Signed self-updates from the CRM (installed builds only).
+  if (!SMOKE_DIR) {
+    updater = new Updater({ ready: offerUpdate });
+    updater.start();
   }
 });
 
@@ -933,8 +970,11 @@ app.on("before-quit", (e) => {
       /* still quit */
     }
   }
+  updater?.stop();
   const done = () => {
     queue?.close();
+    // "Later" on an update: install it now that the app is closing.
+    updater?.launchInstaller(false);
     app.exit(0);
   };
   Promise.race([sync(), new Promise((r) => setTimeout(r, 5000))]).finally(done);

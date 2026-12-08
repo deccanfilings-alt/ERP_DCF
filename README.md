@@ -34,9 +34,11 @@ Dev-only settings:
 | `src/shared/downloads.ts` | Downloads list for the ⬇ button and panel, saved to `userData\downloads.json` (names and folders on this PC only). |
 | `src/shared/queue.ts` | Crash-safe local journal (fsync'd JSON lines); rows are deleted after the CRM confirms them. |
 | `src/shared/links.ts` | Deep links, quick buttons, download folders, address bar. |
-| `src/main/main.ts` | Window, panes, IPC, idle watch, downloads, tray, updates (off: `AUTO_UPDATE = false` until code signing is decided). |
+| `src/main/main.ts` | Window, panes, IPC, idle watch, downloads, tray, the update prompt. |
 | `src/main/tabs.ts` | Portal tabs (`persist:portals` session). |
-| `src/main/crm.ts` | Pairing, device token (DPAPI), job list, sync. |
+| `src/main/crm.ts` | Pairing, device token (DPAPI), job list, sync, update check. |
+| `src/main/updater.ts` | Self-update: download, check signature + sha256, install silently (from 0.1.8). |
+| `src/shared/update.ts` | Update checks (pure): versions, the signed message, the built-in public key. |
 | `src/preload/ui-preload.ts` | Allow-listed IPC for the app's own UI only. |
 | `src/renderer/*` | Job bar, tabs, address bar, dialogs. |
 
@@ -52,7 +54,7 @@ Dev-only settings:
 
 ## Updates
 
-Automatic updates are off (`AUTO_UPDATE` in `src/main/main.ts`) until code signing is decided.
+The app updates itself from 0.1.8: it installs only installers signed with the update key (see INSTALL.md, Updates).
 `build.publish` in `package.json` still names the feed, so `latest.yml` is produced, but the app never reads it.
 Local signer utilities (emSigner etc.) use self-signed certificates on 127.0.0.1; the app accepts those for
 loopback addresses in portal tabs only (`certificate-error` in `main.ts`). Every other certificate error is refused.
