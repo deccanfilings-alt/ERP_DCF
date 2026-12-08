@@ -72,7 +72,8 @@ async function call(pathAndQuery: string, init: RequestInit = {}): Promise<Respo
       signal: ctrl.signal,
       headers: {
         "content-type": "application/json",
-        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        // The CRM records this PC's app version (Workspace page). Only sent with the device token.
+        ...(token ? { authorization: `Bearer ${token}`, "x-dfw-version": app.getVersion() } : {}),
         ...(init.headers ?? {}),
       },
     });
