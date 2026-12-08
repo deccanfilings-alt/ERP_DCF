@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Deccan Filings Workspace for Chrome",
+  "version": "0.1.0",
+  "description": "Logs time on work sites (Gmail, Drive, Docs, government portals, the CRM) for Deccan Filings. Other sites are logged only as \"other\".",
+  "minimum_chrome_version": "120",
+  "permissions": ["tabs", "idle", "alarms", "storage"],
+  "host_permissions": ["https://crm.deccanfilings.com/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html", "default_title": "Deccan Filings Workspace", "default_icon": "icon.png" },
+  "icons": { "128": "icon.png" },
+  "incognito": "not_allowed"
+}

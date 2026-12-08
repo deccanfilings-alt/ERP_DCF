@@ -40,6 +40,7 @@ export interface TrackerOptions {
 }
 
 interface Open {
+  id: string;
   kind: "active" | "idle";
   key: string;
   domain: string;
@@ -226,7 +227,7 @@ export class Tracker {
     }
   }
 
-  private wanted(): Omit<Open, "start" | "clicks"> | null {
+  private wanted(): Omit<Open, "id" | "start" | "clicks"> | null {
     if (this.breakStart !== null || !this.tab) return null;
     if (!this.appFocused && (this.blurAt === null || this.now() - this.blurAt > this.graceMs)) return null;
     const c = cleanUrl(this.tab.url, this.rules);
@@ -252,7 +253,16 @@ export class Tracker {
     }
     const t = this.now();
     this.close(t);
-    if (w) this.open = { ...w, start: t, clicks: 0 };
+    if (w) this.open = { ...w, id: this.uuid(), start: t, clicks: 0 };
+  }
+
+  /**
+   * The open segment as if it ended now, without ending it (same id it will
+   * be sent with). The Chrome extension saves this every few seconds, so
+   * the time isn't lost if Chrome stops its background worker.
+   */
+  peek(): Segment | null {
+    return this.open ? this.toSegment(this.open, this.now()) : null;
   }
 
   /** End the open segment at `at`; `idleTailMs` of its end was really idle. */
@@ -260,9 +270,14 @@ export class Tracker {
     const o = this.open;
     this.open = null;
     if (!o) return;
+    const s = this.toSegment(o, at, idleTailMs);
+    if (s) this.emit(s);
+  }
+
+  private toSegment(o: Open, at: number, idleTailMs = 0): Segment | null {
     const end = Math.max(at, o.start);
     const spanMs = end - o.start;
-    if (spanMs < 1000) return;
+    if (spanMs < 1000) return null;
     const span = Math.round(spanMs / 1000);
     let active = 0;
     let idle = 0;
@@ -271,8 +286,8 @@ export class Tracker {
       idle = Math.min(span, Math.round(idleTailMs / 1000));
       active = span - idle;
     }
-    this.emit({
-      id: this.uuid(),
+    return {
+      id: o.id,
       job_id: o.job,
       domain: o.domain,
       path: o.path,
@@ -283,6 +298,6 @@ export class Tracker {
       active_seconds: active,
       idle_seconds: idle,
       clicks: o.clicks,
-    });
+    };
   }
 }

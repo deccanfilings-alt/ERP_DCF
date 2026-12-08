@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Deccan Filings Workspace</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <h1>Deccan Filings Workspace</h1>
+
+  <form id="pair-form">
+    <section id="pair" hidden>
+      <p>Pair this browser with the CRM: in the CRM open <b>Workspace</b>, click <b>Make a pairing code</b>, and type it here.</p>
+      <input id="code" placeholder="ABCD-EFGH" maxlength="9" autocomplete="off" spellcheck="false" />
+      <button id="pair-btn" type="submit">Pair</button>
+    </section>
+  </form>
+
+  <section id="on" hidden>
+    <p id="state" class="state live"></p>
+    <p id="who" class="muted"></p>
+    <button id="break" type="button">Private break</button>
+    <p id="sync" class="muted"></p>
+  </section>
+
+  <p id="error" class="error"></p>
+
+  <details>
+    <summary>What is logged</summary>
+    <p>Time in the Chrome tab you're using, on work sites only: Gmail, Google Drive and Docs, the government portals and the CRM. Every other site is logged only as "other", with no name.</p>
+    <p>Never: page contents, what you type, clicks, passwords, searches, screenshots. Nothing in Incognito. Only the firm's owners can see the time.</p>
+  </details>
+  <script src="popup.js"></script>
+</body>
+</html>

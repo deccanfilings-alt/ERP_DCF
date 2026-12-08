@@ -10,10 +10,11 @@
     "build": "npm run clean && tsc -p tsconfig.main.json && tsc -p tsconfig.renderer.json && node scripts/copy-static.mjs",
     "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
     "start": "npm run build && electron .",
-    "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit",
+    "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit && tsc -p tsconfig.extension.json",
     "lint": "eslint src test",
     "test": "vitest run",
-    "dist": "npm run build && electron-builder --win nsis --publish never"
+    "dist": "npm run build && electron-builder --win nsis --publish never",
+    "build:extension": "node scripts/build-extension.mjs"
   },
   "build": {
     "appId": "com.deccanfilings.workspace",
@@ -52,9 +53,11 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
+    "@types/chrome": "^0.3.10",
     "@types/node": "^22.20.7",
     "electron": "^45.6.1",
     "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
     "eslint": "^9.39.5",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.74.0",
