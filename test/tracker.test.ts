@@ -20,6 +20,21 @@ beforeEach(() => {
 });
 
 describe("Tracker", () => {
+  it("a new tab's start page (no address yet) records nothing; the page it opens does", () => {
+    tr.setJob("job-1");
+    tr.focusTab({ id: 3, url: "", title: "New tab" });
+    at(120);
+    tr.flush();
+    expect(out).toEqual([]);
+    tr.focusTab({ id: 3, url: "", title: "New tab" });
+    at(130);
+    tr.navigate(3, GST.url);
+    at(190);
+    tr.flush();
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ domain: "services.gst.gov.in", active_seconds: 60, job_id: "job-1" });
+  });
+
   it("records a portal visit with masked path and title, no query string", () => {
     tr.setJob("job-1");
     tr.focusTab(GST);
