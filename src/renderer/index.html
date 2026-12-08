@@ -10,25 +10,40 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <!-- Job bar (44px, matches JOB_BAR_H in main) -->
+    <!-- Top bar (44px, matches JOB_BAR_H in main) -->
     <header id="jobbar">
-      <span class="brand">DF Workspace</span>
-      <span class="label">Working on:</span>
-      <span id="job-label" class="job">No job selected</span>
-      <button id="job-change" type="button">Change</button>
-      <button id="job-none" type="button">None</button>
+      <div class="brand" title="Deccan Filings Workspace">
+        <span class="logo">DF</span>
+        <span class="brand-name">Workspace</span>
+      </div>
+
+      <button id="job-change" class="job-chip" type="button" title="Pick the job you're working on">
+        <span id="job-dot" class="dot"></span>
+        <span class="job-text">
+          <span class="caption">Working on</span>
+          <span id="job-label" class="job none">No job selected</span>
+        </span>
+        <span class="chev" data-icon="chevron-down"></span>
+      </button>
+      <button id="job-none" class="icon-btn dark" type="button" title="Stop working on this job" data-icon="x"></button>
       <span id="job-timer" class="timer" title="Time since you picked this job"></span>
+
       <span class="spacer"></span>
-      <span id="sync" class="muted"></span>
-      <button id="break" type="button" title="Pause tracking. Only the length of the break is logged.">Private break</button>
-      <span id="tracking" class="pill on">Tracking ON</span>
-      <button id="account" type="button"></button>
+
+      <span id="sync" class="sync"><span class="dot"></span><span class="sync-text"></span></span>
+      <button id="break" class="break-btn" type="button" title="Pause tracking. Only the length of the break is logged.">
+        <span data-icon="coffee"></span><span class="break-text">Take a break</span>
+      </button>
+      <span id="tracking" class="pill on"><span class="pulse"></span><span class="pill-text">Tracking on</span></span>
+      <button id="account" class="account" type="button">
+        <span id="account-avatar" class="avatar"></span><span id="account-name" class="account-name"></span>
+      </button>
     </header>
 
     <main id="body">
       <section id="left">
         <div class="placeholder">
-          <p>CRM pane</p>
+          <p>CRM</p>
           <button id="crm-home" type="button">Reload CRM</button>
         </div>
       </section>
@@ -36,38 +51,73 @@
       <section id="right">
         <!-- Tab strip + address bar (80px, matches RIGHT_BAR_H) -->
         <div id="tabstrip">
-          <button id="crm-toggle" type="button" title="Show / hide the CRM">⟨</button>
-          <div id="tabs"></div>
-          <button id="tab-new" type="button" title="New tab">+</button>
-          <div id="quick"></div>
+          <button id="crm-toggle" class="icon-btn" type="button" title="Show / hide the CRM" data-icon="sidebar"></button>
+          <div id="tabs" role="tablist"></div>
+          <button id="tab-new" class="icon-btn" type="button" title="New tab (Ctrl+T)" data-icon="plus"></button>
+          <div id="quick" aria-label="Portals"></div>
         </div>
         <div id="addressbar">
-          <button id="back" type="button" title="Back">←</button>
-          <button id="forward" type="button" title="Forward">→</button>
-          <button id="reload" type="button" title="Reload">⟳</button>
-          <form id="address-form"><input id="address" type="text" spellcheck="false" autocomplete="off" placeholder="Address or search" /></form>
-          <input id="find" type="search" placeholder="Find in page" />
-          <button id="zoom-out" type="button" title="Zoom out">−</button>
-          <button id="zoom-reset" type="button" title="Reset zoom">100%</button>
-          <button id="zoom-in" type="button" title="Zoom in">+</button>
-          <button id="print" type="button" title="Print">Print</button>
-          <button id="external" type="button" title="Open this page in Chrome (if a portal doesn't work here)">Open in Chrome</button>
-          <button id="dl-button" type="button" title="Downloads" aria-haspopup="dialog" aria-expanded="false">
-            <span class="dl-icon" aria-hidden="true">⬇</span><span id="dl-badge" class="dl-badge" hidden></span>
-          </button>
+          <button id="back" class="icon-btn" type="button" title="Back (Alt+←)" data-icon="arrow-left"></button>
+          <button id="forward" class="icon-btn" type="button" title="Forward (Alt+→)" data-icon="arrow-right"></button>
+          <button id="reload" class="icon-btn" type="button" title="Reload (F5)" data-icon="reload"></button>
+          <form id="address-form" class="omnibox">
+            <span id="site-badge" class="site-badge"></span>
+            <input id="address" type="text" spellcheck="false" autocomplete="off" placeholder="Search Google or type an address" />
+            <button id="zoom-reset" class="zoom-chip" type="button" title="Reset zoom (Ctrl+0)" hidden></button>
+          </form>
+          <div id="find-box" class="find-box" hidden>
+            <span data-icon="search"></span>
+            <input id="find" type="search" placeholder="Find in page" />
+            <button id="find-close" class="icon-btn small" type="button" title="Close (Esc)" data-icon="x"></button>
+          </div>
+          <div class="tools">
+            <button id="find-open" class="icon-btn" type="button" title="Find in page (Ctrl+F)" data-icon="search"></button>
+            <button id="zoom-out" class="icon-btn" type="button" title="Zoom out (Ctrl+−)" data-icon="zoom-out"></button>
+            <button id="zoom-in" class="icon-btn" type="button" title="Zoom in (Ctrl++)" data-icon="zoom-in"></button>
+            <button id="print" class="icon-btn" type="button" title="Print" data-icon="printer"></button>
+            <button id="external" class="icon-btn" type="button" title="Open this page in Chrome (if a portal doesn't work here)" data-icon="external"></button>
+            <button id="dl-button" class="icon-btn" type="button" title="Downloads" aria-haspopup="dialog" aria-expanded="false">
+              <span data-icon="download"></span><span id="dl-badge" class="dl-badge" hidden></span>
+            </button>
+          </div>
+          <div id="loadbar" class="loadbar" hidden><i></i></div>
         </div>
-        <div id="tab-empty" class="placeholder">
-          <p>Open a portal with the buttons above.</p>
+
+        <!-- Start page: shown for a new tab, or when no tab is open -->
+        <div id="tab-empty" class="start">
+          <div class="start-inner">
+            <h1 id="start-hello">Good day</h1>
+            <form id="start-form" class="start-search">
+              <span data-icon="search"></span>
+              <input id="start-input" type="text" spellcheck="false" autocomplete="off" placeholder="Search Google or type a portal address" />
+            </form>
+
+            <div id="start-job" class="start-job"></div>
+
+            <h2>Portals</h2>
+            <div id="start-portals" class="tiles"></div>
+
+            <div id="start-dl-wrap" hidden>
+              <h2>Recent downloads</h2>
+              <ul id="start-downloads" class="start-dl"></ul>
+            </div>
+
+            <p class="start-foot">
+              <span data-icon="shield"></span>
+              Only sites and time per job are recorded. Never what you type, passwords, page contents or screenshots.
+            </p>
+          </div>
         </div>
+
         <!-- Downloads panel (the portal page is hidden while it's open) -->
         <div id="dl-backdrop" hidden></div>
         <div id="dl-panel" role="dialog" aria-label="Downloads" hidden>
           <div class="dl-head">
             <b>Downloads</b>
             <span class="spacer"></span>
-            <button id="dl-root" type="button" title="Open C:\DF Workspace">Open downloads folder</button>
+            <button id="dl-root" type="button" title="Open C:\DF Workspace">Open folder</button>
             <button id="dl-clear" type="button" class="secondary" title="Clear the list (files are kept)">Clear list</button>
-            <button id="dl-close" type="button" class="secondary" title="Close (Esc)">×</button>
+            <button id="dl-close" type="button" class="icon-btn" title="Close (Esc)" data-icon="x"></button>
           </div>
           <ul id="dl-list"></ul>
           <p id="dl-empty" class="muted small">Nothing downloaded yet. Files from portals are saved under C:\DF Workspace, in the job's client folder.</p>
@@ -79,14 +129,14 @@
     <div id="overlay" hidden>
       <div id="pair-dialog" class="dialog" hidden>
         <h2>Pair with the CRM</h2>
-        <ol>
+        <ol class="steps">
           <li>In the CRM (left pane, or any browser), open <b>Workspace</b> in the menu.</li>
           <li>Click <b>Make a pairing code</b>.</li>
           <li>Type the code here.</li>
         </ol>
         <form id="pair-form">
           <input id="pair-code" type="text" maxlength="9" placeholder="ABCD-EFGH" autocomplete="off" spellcheck="false" />
-          <button type="submit">Pair</button>
+          <button type="submit" class="primary">Pair</button>
           <button type="button" class="secondary" data-close>Not now</button>
         </form>
         <p id="pair-error" class="error" role="alert"></p>
@@ -97,11 +147,16 @@
       </div>
 
       <div id="job-dialog" class="dialog wide" hidden>
-        <h2>Pick a job</h2>
+        <div class="dialog-head">
+          <h2>Pick a job</h2>
+          <button type="button" class="icon-btn" data-close title="Close (Esc)" data-icon="x"></button>
+        </div>
         <div class="row">
-          <input id="job-search" type="search" placeholder="Search service, order or client" />
-          <label><input id="job-all" type="checkbox" /> All open jobs (not only mine)</label>
-          <button type="button" class="secondary" data-close>Close</button>
+          <div class="search-field">
+            <span data-icon="search"></span>
+            <input id="job-search" type="search" placeholder="Search service, order or client" />
+          </div>
+          <label class="check"><input id="job-all" type="checkbox" /> All open jobs (not only mine)</label>
         </div>
         <p id="job-error" class="error" role="alert"></p>
         <ul id="job-list"></ul>
@@ -110,6 +165,7 @@
       <div id="account-dialog" class="dialog" hidden>
         <h2>This PC</h2>
         <p id="account-info"></p>
+        <p class="muted small">Shortcuts: Ctrl+T new tab · Ctrl+W close tab · Ctrl+Tab next tab · Ctrl+L address bar · Ctrl+F find · F5 reload · Alt+←/→ back/forward · Ctrl+ +/−/0 zoom</p>
         <div class="row">
           <button id="unpair" type="button" class="danger">Unpair this PC</button>
           <button type="button" class="secondary" data-close>Close</button>

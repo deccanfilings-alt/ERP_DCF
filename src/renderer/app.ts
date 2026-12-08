@@ -1,7 +1,8 @@
-// The app's own UI (job bar, tabs, address bar, dialogs). Classic script:
-// no imports, talks to main only through window.ws (preload), named `bridge` here.
+// The app's own UI (top bar, tabs, address bar, start page, dialogs). Classic
+// script: no imports, talks to main only through window.ws (preload), named
+// `bridge` here.
 
-interface TabInfo { id: number; url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean; zoom: number }
+interface TabInfo { id: number; url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean; zoom: number; blank: boolean }
 interface Job { id: string; service_name: string; website_order_id: string; client_name: string | null; stage: string; due_date: string | null; mine: boolean }
 interface DownloadRow { id: number; name: string; folder: string; state: string; received: number; total: number; at: string; missing: boolean }
 interface AppState {
@@ -27,6 +28,7 @@ interface AppState {
 interface WsApi {
   invoke(channel: string, arg?: Record<string, unknown>): Promise<unknown>;
   onState(cb: (s: AppState) => void): void;
+  onCommand?(cb: (name: string) => void): void;
 }
 
 const bridge = (window as unknown as { ws: WsApi }).ws;
@@ -51,37 +53,115 @@ function fmt(ms: number): string {
 }
 
 // ---------------------------------------------------------------
+// Icons (inline SVG, 24px grid, stroke style). Static strings only.
+// ---------------------------------------------------------------
+const ICONS: Record<string, string> = {
+  "arrow-left": '<path d="M19 12H5M12 19l-7-7 7-7"/>',
+  "arrow-right": '<path d="M5 12h14M12 5l7 7-7 7"/>',
+  reload: '<path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>',
+  stop: '<path d="M18 6 6 18M6 6l12 12"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  "zoom-in": '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M11 8v6M8 11h6"/>',
+  "zoom-out": '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M8 11h6"/>',
+  printer: '<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/>',
+  external: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+  download: '<path d="M12 4v11M7 10l5 5 5-5"/><path d="M5 20h14"/>',
+  sidebar: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+  "sidebar-open": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M13 10l2 2-2 2"/>',
+  "chevron-down": '<path d="m6 9 6 6 6-6"/>',
+  coffee: '<path d="M17 8h1a3 3 0 0 1 0 6h-1"/><path d="M3 8h14v6a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5z"/><path d="M7 2v2M11 2v2M15 2v2"/>',
+  play: '<path d="M7 4v16l13-8z"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  warn: '<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/>',
+  briefcase: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/>',
+  file: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>',
+};
+
+function icon(name: string, size = 16): SVGSVGElement {
+  const tpl = document.createElement("template");
+  tpl.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] ?? ""}</svg>`;
+  return tpl.content.firstElementChild as SVGSVGElement;
+}
+
+function setIcon(target: HTMLElement, name: string, size = 16): void {
+  if (target.dataset.drawn === name) return;
+  target.dataset.drawn = name;
+  target.replaceChildren(icon(name, size));
+}
+
+for (const node of Array.from(document.querySelectorAll<HTMLElement>("[data-icon]"))) {
+  // Buttons that also hold text or a badge keep it; the icon goes first.
+  const name = node.dataset.icon!;
+  if (node.childElementCount === 0 && !node.textContent?.trim()) setIcon(node, name);
+}
+
+// ---------------------------------------------------------------
+// Portals: names and colours for tabs, the address bar and the start page
+// ---------------------------------------------------------------
+interface Portal { key: string; name: string; short: string; mini: string; color: string; desc: string; hosts: string[] }
+const PORTALS: Portal[] = [
+  { key: "gst", name: "GST Portal", short: "GST", mini: "G", color: "#0f766e", desc: "Returns, registration, notices", hosts: ["gst.gov.in"] },
+  { key: "incometax", name: "Income Tax", short: "IT", mini: "IT", color: "#1d4ed8", desc: "e-Filing, ITR-V, refunds", hosts: ["incometax.gov.in"] },
+  { key: "mca", name: "MCA21", short: "MCA", mini: "M", color: "#7c3aed", desc: "Company filings, DSC sign", hosts: ["mca.gov.in"] },
+  { key: "traces", name: "TRACES", short: "TDS", mini: "T", color: "#c2410c", desc: "TDS statements, Form 16", hosts: ["tdscpc.gov.in"] },
+  { key: "google", name: "Google", short: "G", mini: "G", color: "#475569", desc: "Search the web", hosts: ["google.com", "google.co.in"] },
+];
+
+function hostOf(url: string): string | null {
+  try {
+    const u = new URL(url);
+    return u.protocol === "http:" || u.protocol === "https:" ? u.hostname.toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+function portalFor(url: string): Portal | null {
+  const h = hostOf(url);
+  if (!h) return null;
+  return PORTALS.find((p) => p.hosts.some((d) => h === d || h.endsWith(`.${d}`))) ?? null;
+}
+
+/** 16px badge for a tab: spinner while loading, portal colour, else a globe. */
+function favicon(t: { url: string; loading: boolean; blank?: boolean }): HTMLElement {
+  if (t.loading && !t.blank) return el("span", { class: "fav spin" });
+  const p = portalFor(t.url);
+  if (p) {
+    const b = el("span", { class: "fav" }, p.mini);
+    b.style.background = p.color;
+    return b;
+  }
+  const g = el("span", { class: "fav globe" });
+  g.appendChild(icon(t.blank ? "search" : "globe", 14));
+  return g;
+}
+
+function initials(name: string | null): string {
+  if (!name) return "?";
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase() || "?";
+}
+
+function greeting(): string {
+  const h = new Date().getHours();
+  return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+}
+
+function jobTitle(j: Job): string {
+  return [j.service_name, j.client_name].filter(Boolean).join(" · ");
+}
+
+// ---------------------------------------------------------------
 // Render
 // ---------------------------------------------------------------
 function render(s: AppState, dragRatio?: number): void {
   state = s;
-
-  // Job bar
-  const label = $("job-label");
-  if (s.job) {
-    label.textContent = [s.job.website_order_id, s.job.service_name, s.job.client_name].filter(Boolean).join(" · ");
-    label.className = "job";
-  } else {
-    label.textContent = "No job selected";
-    label.className = "job none";
-  }
-  if ((s.job?.id ?? null) !== lastJobId) {
-    lastJobId = s.job?.id ?? null;
-    jobSince = Date.now();
-  }
-  ($("job-none") as HTMLButtonElement).disabled = !s.job;
-  $("tracking").textContent = s.onBreak ? "Private break" : "Tracking ON";
-  $("tracking").className = s.onBreak ? "pill paused" : "pill on";
-  $("break").textContent = s.onBreak ? "End break" : "Private break";
-  $("account").textContent = s.paired ? (s.userName ?? "Paired") : "Pair with CRM";
-  $("sync").textContent = !s.paired
-    ? "Not paired: time is kept on this PC"
-    : s.lastSync && !s.lastSync.ok
-      ? `Offline, ${s.pending} waiting`
-      : s.pending > 0
-        ? `${s.pending} to send`
-        : "Synced";
-  $("sync").title = s.lastSync ? `${s.lastSync.ok ? "Last sync" : "Last error"}: ${s.lastSync.message} (${new Date(s.lastSync.at).toLocaleTimeString()})` : "";
+  renderTopBar(s);
 
   // Panes
   const crmW =
@@ -91,25 +171,115 @@ function render(s: AppState, dragRatio?: number): void {
   $("splitter").style.left = `${crmW}px`;
   $("splitter").style.display = s.crmCollapsed ? "none" : "";
   $("right").style.left = s.crmCollapsed ? "0" : `${crmW + SPLITTER_W}px`;
-  $("crm-toggle").textContent = s.crmCollapsed ? "⟩" : "⟨";
+  setIcon($("crm-toggle"), s.crmCollapsed ? "sidebar-open" : "sidebar");
+  $("crm-toggle").title = s.crmCollapsed ? "Show the CRM" : "Hide the CRM";
 
-  // Quick buttons (once)
-  const quick = $("quick");
-  if (!quick.childElementCount) {
-    for (const q of s.quick) {
-      const b = el("button", { type: "button", title: q.url }, q.label);
-      b.addEventListener("click", () => void bridge.invoke("tab:quick", { key: q.key }));
-      quick.appendChild(b);
-    }
+  renderQuick(s);
+  renderTabs(s);
+
+  const active = s.tabs.find((t) => t.id === s.activeTabId) ?? null;
+  const onPage = !!active && !active.blank;
+
+  // Address bar
+  const addr = $<HTMLInputElement>("address");
+  if (!addressEditing) addr.value = onPage ? active.url : "";
+  renderSiteBadge(onPage ? active : null);
+  ($("back") as HTMLButtonElement).disabled = !active?.canGoBack;
+  ($("forward") as HTMLButtonElement).disabled = !active?.canGoForward;
+  const loading = onPage && active.loading;
+  setIcon($("reload"), loading ? "stop" : "reload");
+  $("reload").title = loading ? "Stop" : "Reload (F5)";
+  $("loadbar").hidden = !loading;
+  const zoomPct = Math.round(100 * Math.pow(1.2, active?.zoom ?? 0));
+  const zoomChip = $("zoom-reset");
+  zoomChip.hidden = !onPage || zoomPct === 100;
+  zoomChip.textContent = `${zoomPct}%`;
+  for (const id of ["reload", "zoom-in", "zoom-out", "print", "external", "find-open"]) {
+    ($(id) as HTMLButtonElement).disabled = !onPage;
   }
+  if (!onPage && !$("find-box").hidden) closeFind();
 
-  // Tabs
-  const tabsEl = $("tabs");
-  tabsEl.replaceChildren(
+  // Start page
+  $("tab-empty").style.display = onPage ? "none" : "";
+  if (!onPage) renderStart(s);
+
+  renderDownloads(s);
+}
+
+function renderTopBar(s: AppState): void {
+  const label = $("job-label");
+  if (s.job) {
+    label.textContent = jobTitle(s.job);
+    label.className = "job";
+    $("job-change").title = `${s.job.website_order_id} · ${jobTitle(s.job)}\nClick to change`;
+  } else {
+    label.textContent = "No job selected";
+    label.className = "job none";
+    $("job-change").title = "Pick the job you're working on";
+  }
+  $("job-dot").className = `dot${s.job ? " on" : ""}`;
+  if ((s.job?.id ?? null) !== lastJobId) {
+    lastJobId = s.job?.id ?? null;
+    jobSince = Date.now();
+  }
+  $("job-none").hidden = !s.job;
+
+  const tracking = $("tracking");
+  tracking.className = s.onBreak ? "pill paused" : "pill on";
+  tracking.querySelector(".pill-text")!.textContent = s.onBreak ? "On a break" : "Tracking on";
+  const br = $("break");
+  br.classList.toggle("on", s.onBreak);
+  br.querySelector(".break-text")!.textContent = s.onBreak ? "End break" : "Take a break";
+  setIcon(br.querySelector<HTMLElement>("[data-icon]")!, s.onBreak ? "play" : "coffee", 15);
+
+  const avatar = $("account-avatar");
+  avatar.className = `avatar${s.paired ? "" : " unpaired"}`;
+  if (s.paired) {
+    delete avatar.dataset.drawn;
+    avatar.textContent = initials(s.userName);
+  } else setIcon(avatar, "lock", 13);
+  $("account-name").textContent = s.paired ? (s.userName ?? "Paired") : "Pair with CRM";
+
+  const sync = $("sync");
+  const offline = s.paired && !!s.lastSync && !s.lastSync.ok;
+  sync.className = `sync${!s.paired ? " unpaired" : offline ? " offline" : s.pending > 0 ? " pending" : ""}`;
+  sync.querySelector(".sync-text")!.textContent = !s.paired
+    ? "Not paired"
+    : offline
+      ? `Offline · ${s.pending} waiting`
+      : s.pending > 0
+        ? `${s.pending} to send`
+        : "Synced";
+  sync.title = !s.paired
+    ? "Not paired: time is kept on this PC until you pair"
+    : s.lastSync
+      ? `${s.lastSync.ok ? "Last sync" : "Last error"}: ${s.lastSync.message} (${new Date(s.lastSync.at).toLocaleTimeString()})`
+      : "";
+}
+
+function renderQuick(s: AppState): void {
+  const quick = $("quick");
+  if (quick.childElementCount) return;
+  for (const q of s.quick) {
+    if (q.key === "google") continue; // the address bar already searches Google
+    const p = PORTALS.find((x) => x.key === q.key);
+    const b = el("button", { type: "button", class: "qchip", title: `Open ${p?.name ?? q.label} (${q.url})` });
+    b.appendChild(favicon({ url: q.url, loading: false }));
+    b.appendChild(document.createTextNode(q.label));
+    b.addEventListener("click", () => void bridge.invoke("tab:quick", { key: q.key }));
+    quick.appendChild(b);
+  }
+}
+
+function renderTabs(s: AppState): void {
+  $("tabs").replaceChildren(
     ...s.tabs.map((t) => {
-      const d = el("div", { class: `tab${t.id === s.activeTabId ? " active" : ""}`, title: t.title });
-      d.appendChild(el("span", { class: "t" }, `${t.loading ? "⏳ " : ""}${t.title}`));
-      const x = el("button", { class: "x", type: "button", title: "Close tab" }, "×");
+      const title = t.blank ? "New tab" : t.title;
+      const d = el("div", { class: `tab${t.id === s.activeTabId ? " active" : ""}`, title, role: "tab" });
+      d.appendChild(favicon(t));
+      d.appendChild(el("span", { class: "t" }, title));
+      const x = el("button", { class: "x icon-btn", type: "button", title: "Close tab (Ctrl+W)" });
+      x.appendChild(icon("x", 12));
       x.addEventListener("click", (e) => {
         e.stopPropagation();
         void bridge.invoke("tab:close", { id: t.id });
@@ -122,19 +292,88 @@ function render(s: AppState, dragRatio?: number): void {
       return d;
     }),
   );
-  const active = s.tabs.find((t) => t.id === s.activeTabId) ?? null;
-  $("tab-empty").style.display = active ? "none" : "";
-  const addr = $<HTMLInputElement>("address");
-  if (!addressEditing) addr.value = active?.url && active.url !== "about:blank" ? active.url : "";
-  ($("back") as HTMLButtonElement).disabled = !active?.canGoBack;
-  ($("forward") as HTMLButtonElement).disabled = !active?.canGoForward;
-  $("reload").textContent = active?.loading ? "✕" : "⟳";
-  $("zoom-reset").textContent = `${Math.round(100 * Math.pow(1.2, active?.zoom ?? 0))}%`;
-  for (const id of ["reload", "zoom-in", "zoom-out", "zoom-reset", "print", "external", "find"]) {
-    ($(id) as HTMLButtonElement | HTMLInputElement).disabled = !active;
+}
+
+function renderSiteBadge(t: TabInfo | null): void {
+  const badge = $("site-badge");
+  if (!t || addressEditing) {
+    badge.replaceChildren(icon("search", 15));
+    return;
+  }
+  const parts: Node[] = [];
+  const secure = t.url.startsWith("https:");
+  const lock = el("span", { class: secure ? "lock" : "warn", title: secure ? "Secure connection" : "Not secure" });
+  lock.appendChild(icon(secure ? "lock" : "warn", 14));
+  parts.push(lock);
+  const p = portalFor(t.url);
+  if (p) {
+    const chip = el("span", { class: "portal" });
+    const dot = el("span", { class: "fav" }, p.mini);
+    dot.style.background = p.color;
+    chip.append(dot, document.createTextNode(p.name));
+    parts.push(chip);
+  }
+  badge.replaceChildren(...parts);
+}
+
+let tilesDrawn = false;
+function renderStart(s: AppState): void {
+  $("start-hello").textContent = s.userName ? `${greeting()}, ${s.userName.split(/\s+/)[0]}` : greeting();
+
+  // The job card
+  const card = $("start-job");
+  card.className = `start-job${s.job ? "" : " none"}`;
+  const ic = el("span", { class: "ic" });
+  ic.appendChild(icon(s.job ? "briefcase" : "clock", 18));
+  const txt = el("div", { class: "txt" });
+  if (s.job) {
+    txt.append(
+      el("div", { class: "t1" }, `Working on ${jobTitle(s.job)}`),
+      el("div", { class: "t2" }, [s.job.website_order_id, s.job.stage.replace(/_/g, " "), s.job.due_date ? `due ${s.job.due_date}` : ""].filter(Boolean).join(" · ")),
+    );
+  } else {
+    txt.append(
+      el("div", { class: "t1" }, "No job picked"),
+      el("div", { class: "t2" }, "Pick the job you're working on, so portal time counts towards it."),
+    );
+  }
+  const pick = el("button", { type: "button", class: s.job ? "" : "primary" }, s.job ? "Change" : "Pick a job");
+  pick.addEventListener("click", openJobPicker);
+  card.replaceChildren(ic, txt, pick);
+
+  // Portal tiles (once)
+  if (!tilesDrawn) {
+    tilesDrawn = true;
+    $("start-portals").replaceChildren(
+      // Google isn't a tile: the search box above does that.
+      ...s.quick.filter((q) => q.key !== "google").map((q) => {
+        const p = PORTALS.find((x) => x.key === q.key);
+        const b = el("button", { type: "button", class: "tile", title: q.url });
+        const f = el("span", { class: "fav" }, p?.short ?? q.label.slice(0, 2));
+        f.style.background = p?.color ?? "#64748b";
+        b.append(f, el("span", { class: "name" }, p?.name ?? q.label), el("span", { class: "desc" }, p?.desc ?? ""));
+        b.addEventListener("click", () => void bridge.invoke("tab:quick", { key: q.key }));
+        return b;
+      }),
+    );
   }
 
-  renderDownloads(s);
+  // Recent downloads (finished ones, newest first)
+  const recent = s.downloads.filter((d) => d.state === "completed" && !d.missing).slice(0, 4);
+  $("start-dl-wrap").hidden = recent.length === 0;
+  $("start-downloads").replaceChildren(
+    ...recent.map((d) => {
+      const li = el("li");
+      const ic2 = el("span", { class: "ic" });
+      ic2.appendChild(icon("file", 16));
+      const open = el("button", { type: "button", class: "secondary" }, "Open");
+      open.addEventListener("click", () => void bridge.invoke("download:open", { id: d.id }));
+      const folder = el("button", { type: "button", class: "secondary" }, "Folder");
+      folder.addEventListener("click", () => void bridge.invoke("download:open-folder", { id: d.id }));
+      li.append(ic2, el("span", { class: "n", title: d.name }, d.name), el("span", { class: "m", title: d.folder }, `${place(d, s.downloadsRoot)} · ${when(d.at)}`), open, folder);
+      return li;
+    }),
+  );
 }
 
 // ---------------------------------------------------------------
@@ -266,9 +505,18 @@ setInterval(() => {
   }
 }, 1000);
 
-setInterval(() => {
-  $("job-timer").textContent = state?.job ? `⏱ ${fmt(Date.now() - jobSince)}` : "";
-}, 1000);
+// Job timer
+const timerEl = $("job-timer");
+const timerText = el("span");
+function tickTimer(): void {
+  if (!state?.job) {
+    timerEl.replaceChildren();
+    return;
+  }
+  if (!timerEl.childElementCount) timerEl.append(icon("clock", 13), timerText);
+  timerText.textContent = fmt(Date.now() - jobSince);
+}
+setInterval(tickTimer, 1000);
 
 // ---------------------------------------------------------------
 // Dialogs
@@ -314,6 +562,11 @@ $("unpair").addEventListener("click", async () => {
   closeDialog();
 });
 
+const todayKey = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
 let searchTimer: number | undefined;
 async function loadJobs(): Promise<void> {
   const q = $<HTMLInputElement>("job-search").value.trim();
@@ -324,14 +577,19 @@ async function loadJobs(): Promise<void> {
   const jobs = (res.jobs ?? []).filter(
     (j) => !needle || [j.service_name, j.website_order_id, j.client_name ?? ""].some((v) => v.toLowerCase().includes(needle)),
   );
-  const list = $("job-list");
-  list.replaceChildren(
+  const today = todayKey();
+  $("job-list").replaceChildren(
     ...(jobs.length === 0
-      ? [el("li", { class: "muted" }, res.error ? "" : all ? "No open jobs." : "No open jobs assigned to you. Tick “All open jobs”.")]
+      ? [el("li", { class: "empty" }, res.error ? "" : all ? "No open jobs." : "No open jobs assigned to you. Tick “All open jobs”.")]
       : jobs.map((j) => {
-          const li = el("li");
-          li.appendChild(el("div", {}, `${j.website_order_id} · ${j.service_name}`));
-          li.appendChild(el("div", { class: "meta" }, [j.client_name ?? "No client", j.stage.replace(/_/g, " "), j.due_date ? `due ${j.due_date}` : ""].filter(Boolean).join(" · ")));
+          const li = el("li", { class: `job-row${state?.job?.id === j.id ? " current" : ""}` });
+          const main = el("div", { class: "jr-main" });
+          main.append(
+            el("div", { class: "jr-title" }, `${j.service_name}${j.client_name ? ` · ${j.client_name}` : ""}`),
+            el("div", { class: "meta" }, j.website_order_id),
+          );
+          li.append(main, el("span", { class: "stage" }, j.stage.replace(/_/g, " ")));
+          if (j.due_date) li.append(el("span", { class: `due${j.due_date < today ? " late" : ""}` }, `due ${j.due_date}`));
           li.addEventListener("click", async () => {
             await bridge.invoke("job:set", { job: j as unknown as Record<string, unknown> });
             closeDialog();
@@ -340,12 +598,13 @@ async function loadJobs(): Promise<void> {
         })),
   );
 }
-$("job-change").addEventListener("click", () => {
+function openJobPicker(): void {
   if (!state?.paired) return openDialog("pair-dialog", true);
   openDialog("job-dialog");
   $<HTMLInputElement>("job-search").focus();
   void loadJobs();
-});
+}
+$("job-change").addEventListener("click", openJobPicker);
 $("job-search").addEventListener("input", () => {
   window.clearTimeout(searchTimer);
   searchTimer = window.setTimeout(() => void loadJobs(), 200);
@@ -357,13 +616,13 @@ $("job-none").addEventListener("click", () => void bridge.invoke("job:set", { jo
 // Toolbar
 // ---------------------------------------------------------------
 const activeId = () => state?.activeTabId ?? null;
+const activeTab = () => state?.tabs.find((x) => x.id === activeId()) ?? null;
 $("break").addEventListener("click", () => void bridge.invoke("break:toggle"));
 $("tab-new").addEventListener("click", () => void bridge.invoke("tab:new"));
 $("back").addEventListener("click", () => void bridge.invoke("tab:back", { id: activeId() }));
 $("forward").addEventListener("click", () => void bridge.invoke("tab:forward", { id: activeId() }));
 $("reload").addEventListener("click", () => {
-  const t = state?.tabs.find((x) => x.id === activeId());
-  void bridge.invoke(t?.loading ? "tab:stop" : "tab:reload", { id: activeId() });
+  void bridge.invoke(activeTab()?.loading ? "tab:stop" : "tab:reload", { id: activeId() });
 });
 $("zoom-in").addEventListener("click", () => void bridge.invoke("tab:zoom", { id: activeId(), delta: 1 }));
 $("zoom-out").addEventListener("click", () => void bridge.invoke("tab:zoom", { id: activeId(), delta: -1 }));
@@ -373,29 +632,74 @@ $("external").addEventListener("click", () => void bridge.invoke("tab:external",
 $("crm-home").addEventListener("click", () => void bridge.invoke("crm:home"));
 $("crm-toggle").addEventListener("click", () => void bridge.invoke("layout:collapse", { collapsed: !state?.crmCollapsed }));
 
+/** Go somewhere: in the start page's tab when there is one, else a new tab. */
+function go(input: string): void {
+  const text = input.trim();
+  if (!text) return;
+  const t = activeTab();
+  if (t) void bridge.invoke("tab:navigate", { id: t.id, input: text });
+  else void bridge.invoke("tab:new", { url: text });
+}
+
 const address = $<HTMLInputElement>("address");
 address.addEventListener("focus", () => {
   addressEditing = true;
   address.select();
+  renderSiteBadge(null);
 });
-address.addEventListener("blur", () => (addressEditing = false));
+address.addEventListener("blur", () => {
+  addressEditing = false;
+  if (state) render(state);
+});
+address.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    address.blur();
+  }
+});
 $("address-form").addEventListener("submit", (e) => {
   e.preventDefault();
   const input = address.value;
   addressEditing = false;
   address.blur();
-  if (activeId() === null) void bridge.invoke("tab:new", { url: input });
-  else void bridge.invoke("tab:navigate", { id: activeId(), input });
+  go(input);
 });
 
+$("start-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const input = $<HTMLInputElement>("start-input");
+  go(input.value);
+  input.value = "";
+});
+
+// Find in page
 const find = $<HTMLInputElement>("find");
+function openFind(): void {
+  if (!activeTab() || activeTab()?.blank) return;
+  $("find-box").hidden = false;
+  $("find-open").hidden = true;
+  find.focus();
+  find.select();
+}
+function closeFind(): void {
+  $("find-box").hidden = true;
+  $("find-open").hidden = false;
+  if (find.value) void bridge.invoke("tab:find", { id: activeId(), text: "" });
+  find.value = "";
+}
+$("find-open").addEventListener("click", openFind);
+$("find-close").addEventListener("click", closeFind);
 find.addEventListener("input", () => void bridge.invoke("tab:find", { id: activeId(), text: find.value }));
 find.addEventListener("keydown", (e) => {
   if (e.key === "Enter") void bridge.invoke("tab:find", { id: activeId(), text: find.value, next: true, forward: !e.shiftKey });
-  if (e.key === "Escape") {
-    find.value = "";
-    void bridge.invoke("tab:find", { id: activeId(), text: "" });
-  }
+  if (e.key === "Escape") closeFind();
+});
+
+// Shortcuts handled in main that need this UI (Ctrl+L, Ctrl+F).
+bridge.onCommand?.((name) => {
+  if (name === "find") return openFind();
+  const t = activeTab();
+  if (!t || t.blank) $<HTMLInputElement>("start-input").focus();
+  else address.focus();
 });
 
 // Splitter: the web views are hidden while dragging so the mouse stays here.
@@ -423,5 +727,6 @@ window.addEventListener("resize", () => state && render(state));
 bridge.onState((s) => render(s));
 void bridge.invoke("state:get").then((s) => {
   render(s as AppState);
+  tickTimer();
   if (!(s as AppState).paired) openDialog("pair-dialog", true);
 });

@@ -129,7 +129,8 @@ function layout(): void {
   crm.setVisible(overlay !== "all" && !crmCollapsed);
   crm.setBounds({ x: 0, y: top, width: crmW, height: bodyH });
   for (const t of tabs.tabs) {
-    const visible = !overlay && t.id === tabs.activeId;
+    // A blank tab shows the start page, drawn by the UI underneath.
+    const visible = !overlay && t.id === tabs.activeId && !tabs.isBlank(t);
     t.view.setVisible(visible);
     if (visible) t.view.setBounds({ x: rightX, y: tabTop, width: rightW, height: tabH });
   }
@@ -254,9 +255,72 @@ function setJob(next: WorkspaceJob | null): void {
 function openQuick(key: string): void {
   const q = QUICK_BUTTONS.find((b) => b.key === key);
   if (!q) return;
+  // From a start page: open it right there instead of adding another tab.
+  const here = tabs.active;
+  if (here && tabs.isBlank(here)) {
+    void here.view.webContents.loadURL(q.url).catch(() => undefined);
+    focusTab(here);
+    return;
+  }
   const t = tabs.create(q.url);
   attachTab(t);
   focusTab(t);
+}
+
+/** New tab: with an address, open it; without, a start page with the address bar ready. */
+function newTab(input = ""): void {
+  const url = input ? addressToUrl(input) : "";
+  const t = tabs.create(isWebUrl(url) ? url : "");
+  attachTab(t);
+  focusTab(t);
+  if (!input) uiCommand("focus-address");
+}
+
+/** Ask the UI to do something (focus the address bar, open Find). */
+function uiCommand(name: "focus-address" | "find"): void {
+  if (!ui || ui.webContents.isDestroyed()) return;
+  ui.webContents.focus();
+  ui.webContents.send("command", name);
+}
+
+/**
+ * Browser keyboard shortcuts, in the app's own bar and in portal tabs (never
+ * the CRM pane, which keeps its own keys). Returns true when handled.
+ */
+function shortcut(input: Electron.Input): boolean {
+  if (input.type !== "keyDown" || !tabs) return false;
+  const k = input.key.toLowerCase();
+  const ctrl = input.control || input.meta;
+  const t = tabs.active;
+  const wc = t?.view.webContents;
+  const cycle = (dir: 1 | -1) => {
+    if (tabs.tabs.length < 2 || !t) return;
+    const i = tabs.tabs.findIndex((x) => x.id === t.id);
+    const next = tabs.tabs[(i + dir + tabs.tabs.length) % tabs.tabs.length];
+    tabs.activate(next.id);
+    layout();
+    focusTab(next);
+  };
+  if (ctrl && !input.shift && k === "t") newTab();
+  else if (ctrl && k === "w") {
+    if (t) {
+      tabs.close(t.id);
+      layout();
+      focusTab(tabs.active);
+    }
+  } else if (ctrl && k === "tab") cycle(input.shift ? -1 : 1);
+  else if (ctrl && (k === "l" || k === "e")) uiCommand("focus-address");
+  else if (ctrl && k === "f") {
+    if (t && !tabs.isBlank(t)) uiCommand("find");
+  } else if (k === "f5" || (ctrl && k === "r")) wc?.reload();
+  else if (input.alt && k === "arrowleft") wc?.navigationHistory.goBack();
+  else if (input.alt && k === "arrowright") wc?.navigationHistory.goForward();
+  else if (ctrl && (k === "=" || k === "+")) wc?.setZoomLevel(Math.min(5, wc.getZoomLevel() + 0.5));
+  else if (ctrl && k === "-") wc?.setZoomLevel(Math.max(-5, wc.getZoomLevel() - 0.5));
+  else if (ctrl && k === "0") wc?.setZoomLevel(0);
+  else return false;
+  push();
+  return true;
 }
 
 async function handleDeepLink(link: DeepLink): Promise<void> {
@@ -468,6 +532,11 @@ function harden(): void {
 
   app.on("web-contents-created", (_e, wc) => {
     wc.on("will-attach-webview", (ev) => ev.preventDefault());
+    // Browser shortcuts in the app's bar and portal tabs only (not the CRM).
+    wc.on("before-input-event", (ev, input) => {
+      const ours = (ui && wc === ui.webContents) || wc.session === portalSession();
+      if (ours && shortcut(input)) ev.preventDefault();
+    });
     // F12 / Ctrl+Shift+I: DevTools for the pane in focus (only where DevTools
     // is allowed: dev builds, or an installed build started with DFW_DEVTOOLS=1).
     if (devTools) {
@@ -576,11 +645,7 @@ function wireIpc(): void {
     return { onBreak: tracker.onBreak };
   });
 
-  handle("tab:new", (a) => {
-    const t = tabs.create(addressToUrl(str(a.url) || "https://www.google.com"));
-    attachTab(t);
-    focusTab(t);
-  });
+  handle("tab:new", (a) => newTab(str(a.url)));
   handle("tab:quick", (a) => openQuick(str(a.key, 20)));
   handle("tab:activate", (a) => {
     const t = tabs.activate(num(a.id));
@@ -852,7 +917,7 @@ function createWindow(): void {
 
   tabs = new TabManager(
     {
-      changed: push,
+      changed: layout, // layout() also pushes the state
       navigated: (t) => tracker.navigate(t.id, t.view.webContents.getURL()),
       titled: (t) => tracker.title(t.id, t.view.webContents.getTitle()),
       focused: (t) => focusTab(t),

@@ -42,4 +42,10 @@ contextBridge.exposeInMainWorld("ws", {
   onState(cb: (state: unknown) => void): void {
     ipcRenderer.on("state", (_e, s) => cb(s));
   },
+  /** Keyboard shortcuts handled in main that need the UI: "focus-address" | "find". */
+  onCommand(cb: (name: string) => void): void {
+    ipcRenderer.on("command", (_e, name) => {
+      if (name === "focus-address" || name === "find") cb(name);
+    });
+  },
 });

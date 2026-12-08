@@ -18,6 +18,8 @@ export interface TabInfo {
   canGoBack: boolean;
   canGoForward: boolean;
   zoom: number;
+  /** A new tab that hasn't been sent anywhere yet: the UI shows its start page. */
+  blank: boolean;
 }
 
 export interface TabEvents {
@@ -60,6 +62,12 @@ export class TabManager {
 
   get(id: number): Tab | null {
     return this.tabs.find((t) => t.id === id) ?? null;
+  }
+
+  /** Nothing loaded and nothing loading: the start page shows instead of the page. */
+  isBlank(t: Tab): boolean {
+    const wc = t.view.webContents;
+    return !isWebUrl(wc.getURL()) && !wc.isLoading();
   }
 
   create(url: string): Tab {
@@ -112,6 +120,7 @@ export class TabManager {
       canGoBack: wc.navigationHistory.canGoBack(),
       canGoForward: wc.navigationHistory.canGoForward(),
       zoom: wc.getZoomLevel(),
+      blank: this.isBlank(t),
     };
   }
 
