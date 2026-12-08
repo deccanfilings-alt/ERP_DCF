@@ -1,7 +1,7 @@
 {
   "name": "df-workspace",
   "productName": "Deccan Filings Workspace",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "private": true,
   "description": "Deccan Filings Workspace: the CRM and government portals side by side, with time logged per job.",
   "author": "Deccan Filings",
