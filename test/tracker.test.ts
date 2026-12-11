@@ -242,3 +242,22 @@ describe("Tracker", () => {
     expect(out[0].title).toBe("Payment [PHONE]");
   });
 });
+
+describe("clocked out in the CRM (linked break)", () => {
+  it("tracks nothing and logs nothing while off shift", () => {
+    tr.focusTab(GST);
+    at(60);
+    tr.setOffShift(true);
+    expect(out).toHaveLength(1); // the minute before clock-out
+    at(600);
+    tr.tick();
+    tr.setOffShift(true);
+    expect(tr.peek()).toBeNull();
+    tr.setOffShift(false);
+    at(660);
+    tr.flush();
+    expect(out).toHaveLength(2);
+    expect(out[1].active_seconds).toBe(60);
+    expect(out.some((s) => s.category === "break")).toBe(false);
+  });
+});

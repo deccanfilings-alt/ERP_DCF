@@ -13,6 +13,10 @@ interface AppState {
   userName: string | null;
   work: Work | null;
   onBreak: boolean;
+  /** Clocked out in the CRM: nothing is tracked until clock-in. */
+  offShift: boolean;
+  /** Clocked in on the CRM: the break button also pauses the CRM clock. */
+  clockOn: boolean;
   tabs: TabInfo[];
   activeTabId: number | null;
   quick: Array<{ key: string; label: string; url: string }>;
@@ -232,9 +236,14 @@ function renderTopBar(s: AppState): void {
   $("job-none").hidden = !s.work;
 
   const tracking = $("tracking");
-  tracking.className = s.onBreak ? "pill paused" : "pill on";
-  tracking.querySelector(".pill-text")!.textContent = s.onBreak ? "On a break" : "Tracking on";
+  const paused = s.onBreak || s.offShift;
+  tracking.className = paused ? "pill paused" : "pill on";
+  tracking.querySelector(".pill-text")!.textContent = s.onBreak ? "On a break" : s.offShift ? "Clocked out" : "Tracking on";
+  tracking.title = s.offShift ? "You clocked out in the CRM. Tracking starts again when you clock in." : "";
   const br = $("break");
+  br.title = s.clockOn
+    ? "Pause tracking and your CRM clock together. Only the length of the break is logged."
+    : "Pause tracking. Only the length of the break is logged.";
   br.classList.toggle("on", s.onBreak);
   br.querySelector(".break-text")!.textContent = s.onBreak ? "End break" : "Take a break";
   setIcon(br.querySelector<HTMLElement>("[data-icon]")!, s.onBreak ? "play" : "coffee", 15);

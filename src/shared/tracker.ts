@@ -72,6 +72,7 @@ export class Tracker {
   private blurAt: number | null = null;
   private idle = false;
   private breakStart: number | null = null;
+  private offShift = false;
   private open: Open | null = null;
 
   constructor(o: TrackerOptions) {
@@ -85,6 +86,17 @@ export class Tracker {
 
   get onBreak(): boolean {
     return this.breakStart !== null;
+  }
+
+  /** Clocked out in the CRM: nothing is tracked and nothing is logged. */
+  get isOffShift(): boolean {
+    return this.offShift;
+  }
+
+  setOffShift(off: boolean): void {
+    if (off === this.offShift) return;
+    this.offShift = off;
+    this.reconcile();
   }
 
   get activeJob(): string | null {
@@ -239,7 +251,7 @@ export class Tracker {
   }
 
   private wanted(): Omit<Open, "id" | "start" | "clicks"> | null {
-    if (this.breakStart !== null || !this.tab) return null;
+    if (this.breakStart !== null || this.offShift || !this.tab) return null;
     if (!this.appFocused && (this.blurAt === null || this.now() - this.blurAt > this.graceMs)) return null;
     const c = cleanUrl(this.tab.url, this.rules);
     if (!c) return null;

@@ -36,13 +36,16 @@ import { Tracker, type Segment } from "../shared/tracker";
 import {
   CRM_URL,
   UnpairedError,
+  changeBreak,
   currentPairing,
+  getClock,
   forgetPairing,
   listWork,
   loadPairing,
   pair,
   syncOnce,
 } from "./crm";
+import { ShiftLink, type BreakAction, type Step } from "../shared/shift-link";
 import { WORK_KINDS, toWorkItem, workIds, type WorkItem, type WorkKind } from "../shared/work";
 import { TabManager, portalSession, type Tab } from "./tabs";
 import { Updater } from "./updater";
@@ -56,6 +59,7 @@ const SPLITTER_W = 6;
 const IDLE_AFTER_S = 5 * 60;
 const SYNC_EVERY_MS = 60_000;
 const MAX_BACKOFF_MS = 15 * 60_000;
+const CLOCK_EVERY_MS = 30_000;
 
 // trim(): cmd's `set X=1 && app.exe` stores "1 " with a trailing space.
 const devTools = !app.isPackaged || process.env.DFW_DEVTOOLS?.trim() === "1";
@@ -154,6 +158,10 @@ function snapshot() {
     userName: p?.userName ?? null,
     work,
     onBreak: tracker?.onBreak ?? false,
+    // Linked break: clocked out in the CRM (nothing tracked), and whether the
+    // CRM clock is running (the break button also pauses it).
+    offShift: tracker?.isOffShift ?? false,
+    clockOn: !!shiftLink.clock && shiftLink.clock.status !== "none",
     tabs: tabs ? tabs.list() : [],
     activeTabId: tabs?.activeId ?? null,
     quick: QUICK_BUTTONS,
@@ -358,6 +366,8 @@ async function handleDeepLink(link: DeepLink): Promise<void> {
 }
 
 function unpaired(): void {
+  shiftLink = new ShiftLink();
+  tracker.setOffShift(false);
   forgetPairing();
   setWork(null);
   push();
@@ -410,6 +420,80 @@ function scheduleSync(): void {
     await sync();
     if (!quitting) scheduleSync();
   }, backoff);
+}
+
+// ---------------------------------------------------------------
+// Linked break with the CRM clock (shared/shift-link.ts, CRM docs/workspace.md).
+// The CRM clock is checked every 30 s and after each press; a change the
+// CRM hasn't heard yet (offline) is sent again on the next check.
+// ---------------------------------------------------------------
+let shiftLink = new ShiftLink();
+let clockTimer: NodeJS.Timeout | null = null;
+let clockBusy = false;
+let clockAgain = false;
+let clockPausedUntil = 0;
+
+function applyStep(step: Step): BreakAction | undefined {
+  if (step.tracker === "start") tracker.startBreak();
+  if (step.tracker === "end") tracker.endBreak();
+  return step.send;
+}
+
+/** The break button (app or tray). */
+function pressBreak(): void {
+  const send = applyStep(shiftLink.press(tracker.onBreak));
+  push();
+  if (send) void clockRound(send);
+}
+
+async function clockRound(send?: BreakAction): Promise<void> {
+  if (!currentPairing()) return;
+  if (clockBusy) {
+    clockAgain = true; // a check is running: look again right after it
+    return;
+  }
+  clockBusy = true;
+  try {
+    for (let i = 0; i < 3; i++) {
+      const r = send ? await changeBreak(send) : await getClock();
+      if ("unpaired" in r && r.unpaired) return unpaired();
+      if ("error" in r) return; // offline etc.: anything pending goes next time
+      if ("unsupported" in r) {
+        // This CRM can't take breaks from the app yet: the break stays private.
+        if (send) {
+          shiftLink.refused();
+          send = undefined;
+          continue;
+        }
+        clockPausedUntil = Date.now() + 10 * 60_000; // older CRM: ask again later
+        return;
+      }
+      if ("refused" in r) {
+        shiftLink.refused();
+        if (!r.clock) {
+          send = undefined;
+          continue;
+        }
+      }
+      send = applyStep(shiftLink.update(r.clock!, tracker.onBreak));
+      tracker.setOffShift(shiftLink.offShift);
+      if (!send) return;
+    }
+  } finally {
+    clockBusy = false;
+    push();
+    if (clockAgain) {
+      clockAgain = false;
+      void clockRound();
+    }
+  }
+}
+
+function watchClock(): void {
+  void clockRound();
+  clockTimer = setInterval(() => {
+    if (Date.now() >= clockPausedUntil) void clockRound();
+  }, CLOCK_EVERY_MS);
 }
 
 let idleTimer: NodeJS.Timeout | null = null;
@@ -606,6 +690,7 @@ function wireIpc(): void {
       void handleDeepLink(l);
     }
     void sync();
+    void clockRound();
     return { ok: true };
   });
   handle("unpair", () => {
@@ -635,9 +720,7 @@ function wireIpc(): void {
   });
 
   handle("break:toggle", () => {
-    if (tracker.onBreak) tracker.endBreak();
-    else tracker.startBreak();
-    push();
+    pressBreak();
     return { onBreak: tracker.onBreak };
   });
 
@@ -768,12 +851,18 @@ const APP_ICON = () => {
 function updateTray(): void {
   if (!tray) return;
   const paused = tracker.onBreak;
-  tray.setImage(paused ? ICON_PAUSED() : ICON_ON());
-  tray.setToolTip(paused ? "Deccan Filings Workspace: private break (tracking paused)" : "Deccan Filings Workspace: tracking is ON");
+  const off = tracker.isOffShift;
+  const status = paused
+    ? "On a break: tracking paused"
+    : off
+      ? "Clocked out in the CRM: not tracking"
+      : "Workspace tracking is ON";
+  tray.setImage(paused || off ? ICON_PAUSED() : ICON_ON());
+  tray.setToolTip(`Deccan Filings Workspace: ${status}`);
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: paused ? "Private break: tracking paused" : "Workspace tracking is ON", enabled: false },
-      { label: paused ? "End private break" : "Start private break", click: () => (paused ? tracker.endBreak() : tracker.startBreak(), push()) },
+      { label: status, enabled: false },
+      { label: paused ? "End break" : "Take a break", click: () => pressBreak() },
       { type: "separator" },
       {
         label: "Start with Windows",
@@ -996,6 +1085,7 @@ app.whenReady().then(() => {
 
   watchIdle();
   scheduleSync();
+  watchClock();
 
   if (pendingLink && (currentPairing() || !pendingLink.jobId)) {
     const l = pendingLink;
@@ -1017,6 +1107,7 @@ app.on("before-quit", (e) => {
   e.preventDefault();
   if (syncTimer) clearTimeout(syncTimer);
   if (idleTimer) clearInterval(idleTimer);
+  if (clockTimer) clearInterval(clockTimer);
   try {
     tracker?.flush();
   } catch {
