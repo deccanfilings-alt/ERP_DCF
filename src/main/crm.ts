@@ -6,6 +6,8 @@ import { app, safeStorage } from "electron";
 import type { JobInfo } from "../shared/links";
 import type { DurableQueue } from "../shared/queue";
 import type { Segment } from "../shared/tracker";
+import { toClock, type BreakAction, type Clock } from "../shared/shift-link";
+import { jobToWork, toWorkItem, type WorkItem, type WorkKind } from "../shared/work";
 
 /**
  * Talking to the CRM: pairing, the device token (kept encrypted with
@@ -133,6 +135,28 @@ export async function listJobs(opts: { scope?: "mine" | "all"; q?: string; id?: 
   return ((await res.json()) as { jobs: WorkspaceJob[] }).jobs;
 }
 
+/**
+ * Jobs, tasks or clients for the picker (CRM GET /api/workspace/work).
+ * A CRM without that route (404) still gives jobs, through /api/workspace/jobs.
+ */
+export async function listWork(kind: WorkKind, opts: { scope?: "mine" | "all"; q?: string; id?: string }): Promise<WorkItem[]> {
+  if (!token) throw new UnpairedError("Not paired");
+  const p = new URLSearchParams({ kind });
+  if (opts.id) p.set("id", opts.id);
+  if (opts.scope) p.set("scope", opts.scope);
+  if (opts.q) p.set("q", opts.q);
+  const res = await call(`/api/workspace/work?${p}`);
+  if (res.status === 401) throw new UnpairedError(await errorOf(res, "Not paired"));
+  if (res.status === 404 && kind === "job") {
+    const jobs = await listJobs(opts);
+    return jobs.map(jobToWork).filter((w): w is WorkItem => !!w);
+  }
+  if (res.status === 404) throw new Error("The CRM doesn't list tasks and clients yet.");
+  if (!res.ok) throw new Error(await errorOf(res, "Could not load the list"));
+  const body = (await res.json()) as { items?: unknown[] };
+  return (body.items ?? []).map(toWorkItem).filter((w): w is WorkItem => !!w);
+}
+
 export type SyncResult = { sent: number; dropped: number } | { error: string; unpaired?: boolean };
 
 /** Send what's queued, oldest first, up to `maxBatches` calls. */
@@ -159,4 +183,44 @@ export async function syncOnce(queue: DurableQueue<Segment>, maxBatches = 10): P
     if (body.accepted.length + refused.length === 0) break; // nothing moved: avoid a loop
   }
   return { sent, dropped };
+}
+
+// ---------------------------------------------------------------
+// Linked break (CRM /api/workspace/shift): see shared/shift-link.ts.
+// ---------------------------------------------------------------
+export type ClockResult =
+  | { clock: Clock }
+  /** The CRM said no (e.g. not clocked in); `clock` is its current state when given. */
+  | { refused: string; clock: Clock | null }
+  /** This CRM has no linked break yet (older CRM, or migration not run). */
+  | { unsupported: true }
+  | { error: string; unpaired?: boolean };
+
+async function clockFrom(res: Response): Promise<ClockResult> {
+  if (res.status === 401) return { error: await errorOf(res, "Not paired"), unpaired: true };
+  if (res.status === 404 || res.status === 503) return { unsupported: true };
+  const body = (await res.json().catch(() => null)) as ({ error?: string } & Record<string, unknown>) | null;
+  if (res.status === 409) return { refused: body?.error || "Not possible right now", clock: toClock(body) };
+  const clock = res.ok ? toClock(body) : null;
+  return clock ? { clock } : { error: body?.error || `Clock check failed (HTTP ${res.status})` };
+}
+
+/** The person's CRM clock. */
+export async function getClock(): Promise<ClockResult> {
+  if (!token) return { error: "Not paired", unpaired: true };
+  try {
+    return await clockFrom(await call("/api/workspace/shift"));
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** Start or end the break on the person's CRM shift. */
+export async function changeBreak(action: BreakAction): Promise<ClockResult> {
+  if (!token) return { error: "Not paired", unpaired: true };
+  try {
+    return await clockFrom(await call("/api/workspace/shift", { method: "POST", body: JSON.stringify({ action }) }));
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
 }

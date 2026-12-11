@@ -30,6 +30,7 @@ Dev-only settings:
 |---|---|
 | `src/shared/privacy.ts` | Masking and URL stripping. **Same code** as the CRM's `src/lib/workspace/privacy.ts`; keep both in sync. |
 | `src/shared/tracker.ts` | Events in, activity segments out (5-minute cap, idle, blur, break, click count). |
+| `src/shared/shift-link.ts` | Linked break: keeps the app's break and the CRM clock together (CRM docs/workspace.md §13). |
 | `src/shared/session.ts` | Last session (tabs without ?query/#fragment, and the job) saved to `userData\session.json` and reopened on start. |
 | `src/shared/downloads.ts` | Downloads list for the ⬇ button and panel, saved to `userData\downloads.json` (names and folders on this PC only). |
 | `src/shared/queue.ts` | Crash-safe local journal (fsync'd JSON lines); rows are deleted after the CRM confirms them. |

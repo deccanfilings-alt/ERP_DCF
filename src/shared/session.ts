@@ -1,5 +1,5 @@
 /**
- * The last session (open tabs + the job you were on), so closing the app
+ * The last session (open tabs + the job, task or client you were on), so closing the app
  * or a restart doesn't lose your place. Pure functions; main.ts does the
  * file reading and writing (userData\session.json, this PC only).
  *
@@ -11,14 +11,31 @@
 export const MAX_SAVED_TABS = 12;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const KINDS = ["job", "task", "client"] as const;
+
+/** What you were working on (0.1.11). */
+export interface SavedWork {
+  kind: (typeof KINDS)[number];
+  id: string;
+}
 
 export interface SavedSession {
   v: 1;
   tabs: string[];
   /** Index into tabs of the tab in front, or -1. */
   active: number;
+  /** Kept for 0.1.10 and older: set only when working on a job. */
   jobId: string | null;
+  /** 0.1.11+: job, task or client. */
+  work: SavedWork | null;
   savedAt: string;
+}
+
+function savedWork(v: unknown): SavedWork | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  const kind = KINDS.find((k) => k === o.kind);
+  return kind && typeof o.id === "string" && UUID_RE.test(o.id) ? { kind, id: o.id.toLowerCase() } : null;
 }
 
 /** An address worth reopening: http(s) only, without ?query or #fragment. */
@@ -38,7 +55,7 @@ export function sessionUrl(raw: string): string | null {
   return s.length <= 500 ? s : `${u.origin}/`;
 }
 
-export function makeSession(urls: readonly string[], activeIndex: number, jobId: string | null, now = new Date()): SavedSession {
+export function makeSession(urls: readonly string[], activeIndex: number, work: SavedWork | null, now = new Date()): SavedSession {
   const tabs: string[] = [];
   let active = -1;
   urls.forEach((raw, i) => {
@@ -48,7 +65,8 @@ export function makeSession(urls: readonly string[], activeIndex: number, jobId:
     if (i === activeIndex) active = tabs.length;
     tabs.push(u);
   });
-  return { v: 1, tabs, active, jobId: jobId && UUID_RE.test(jobId) ? jobId : null, savedAt: now.toISOString() };
+  const w = savedWork(work);
+  return { v: 1, tabs, active, jobId: w?.kind === "job" ? w.id : null, work: w, savedAt: now.toISOString() };
 }
 
 /** Reads a saved session; anything unexpected gives null (start empty). */
@@ -69,5 +87,7 @@ export function parseSession(text: string): SavedSession | null {
     .slice(0, MAX_SAVED_TABS);
   const active = typeof o.active === "number" && Number.isInteger(o.active) && o.active >= 0 && o.active < tabs.length ? o.active : tabs.length - 1;
   const jobId = typeof o.jobId === "string" && UUID_RE.test(o.jobId) ? o.jobId.toLowerCase() : null;
-  return { v: 1, tabs, active, jobId, savedAt: typeof o.savedAt === "string" ? o.savedAt : "" };
+  // A session saved by 0.1.10 or older has only jobId.
+  const work = savedWork(o.work) ?? (jobId ? { kind: "job" as const, id: jobId } : null);
+  return { v: 1, tabs, active, jobId: work?.kind === "job" ? work.id : null, work, savedAt: typeof o.savedAt === "string" ? o.savedAt : "" };
 }

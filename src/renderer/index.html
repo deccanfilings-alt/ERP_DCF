@@ -17,7 +17,7 @@
         <span class="brand-name">Workspace</span>
       </div>
 
-      <button id="job-change" class="job-chip" type="button" title="Pick the job you're working on">
+      <button id="job-change" class="job-chip" type="button" title="Pick the job, task or client you're working on">
         <span id="job-dot" class="dot"></span>
         <span class="job-text">
           <span class="caption">Working on</span>
@@ -25,8 +25,8 @@
         </span>
         <span class="chev" data-icon="chevron-down"></span>
       </button>
-      <button id="job-none" class="icon-btn dark" type="button" title="Stop working on this job" data-icon="x"></button>
-      <span id="job-timer" class="timer" title="Time since you picked this job"></span>
+      <button id="job-none" class="icon-btn dark" type="button" title="Stop working on this" data-icon="x"></button>
+      <span id="job-timer" class="timer" title="Time since you picked this"></span>
 
       <span class="spacer"></span>
 
@@ -104,7 +104,7 @@
 
             <p class="start-foot">
               <span data-icon="shield"></span>
-              Only sites and time per job are recorded. Never what you type, passwords, page contents or screenshots.
+              Only sites and time per job, task or client are recorded. Never what you type, passwords, page contents or screenshots.
             </p>
           </div>
         </div>
@@ -141,22 +141,27 @@
         </form>
         <p id="pair-error" class="error" role="alert"></p>
         <p class="muted small">
-          Tracking records sites and time per job only, while this app is open. It never records what you type, passwords,
+          Tracking records sites and time per job, task or client only, while this app is open. It never records what you type, passwords,
           page contents, screenshots, the clipboard or searches. PAN, Aadhaar, phone, e-mail and GSTIN in page titles are masked.
         </p>
       </div>
 
       <div id="job-dialog" class="dialog wide" hidden>
         <div class="dialog-head">
-          <h2>Pick a job</h2>
+          <h2>What are you working on?</h2>
           <button type="button" class="icon-btn" data-close title="Close (Esc)" data-icon="x"></button>
+        </div>
+        <div class="pick-kinds" role="tablist" aria-label="Pick from">
+          <button type="button" role="tab" data-kind="job" aria-selected="true">Jobs</button>
+          <button type="button" role="tab" data-kind="task" aria-selected="false">Tasks</button>
+          <button type="button" role="tab" data-kind="client" aria-selected="false">Clients</button>
         </div>
         <div class="row">
           <div class="search-field">
             <span data-icon="search"></span>
             <input id="job-search" type="search" placeholder="Search service, order or client" />
           </div>
-          <label class="check"><input id="job-all" type="checkbox" /> All open jobs (not only mine)</label>
+          <label class="check"><input id="job-all" type="checkbox" /> <span id="job-all-label">All open jobs (not only mine)</span></label>
         </div>
         <p id="job-error" class="error" role="alert"></p>
         <ul id="job-list"></ul>

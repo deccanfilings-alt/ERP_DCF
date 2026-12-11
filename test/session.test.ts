@@ -18,10 +18,19 @@ describe("sessionUrl", () => {
 
 describe("makeSession / parseSession", () => {
   it("round-trips tabs, the tab in front and the job", () => {
-    const s = makeSession(["https://www.mca.gov.in/x?y=1", "about:blank", "https://eportal.incometax.gov.in/iec/foservices/"], 2, JOB);
+    const s = makeSession(["https://www.mca.gov.in/x?y=1", "about:blank", "https://eportal.incometax.gov.in/iec/foservices/"], 2, { kind: "job", id: JOB });
     expect(s.tabs).toEqual(["https://www.mca.gov.in/x", "https://eportal.incometax.gov.in/iec/foservices/"]);
     expect(s.active).toBe(1); // index shifts after about:blank is dropped
-    expect(parseSession(JSON.stringify(s))).toMatchObject({ tabs: s.tabs, active: 1, jobId: JOB });
+    expect(parseSession(JSON.stringify(s))).toMatchObject({ tabs: s.tabs, active: 1, jobId: JOB, work: { kind: "job", id: JOB } });
+  });
+  it("remembers a task or client (0.1.11); jobId stays empty for older apps", () => {
+    const s = makeSession(["https://a.com/"], 0, { kind: "task", id: JOB });
+    expect(s).toMatchObject({ jobId: null, work: { kind: "task", id: JOB } });
+    expect(parseSession(JSON.stringify(s))).toMatchObject({ jobId: null, work: { kind: "task", id: JOB } });
+    expect(makeSession([], -1, { kind: "deal" as "job", id: JOB }).work).toBeNull();
+  });
+  it("reads a session saved by 0.1.10 (jobId only) as a job", () => {
+    expect(parseSession(JSON.stringify({ v: 1, tabs: [], active: -1, jobId: JOB }))).toMatchObject({ work: { kind: "job", id: JOB } });
   });
   it("caps the number of tabs", () => {
     const urls = Array.from({ length: 30 }, (_, i) => `https://example.com/${i}`);

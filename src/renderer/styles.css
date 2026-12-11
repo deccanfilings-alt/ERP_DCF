@@ -282,17 +282,49 @@ input[type="text"], input[type="search"] {
 .search-field input { border: none; flex: 1; padding: 8px 0; }
 .search-field input:focus-visible { outline: none; }
 .check { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.pick-kinds { display: inline-flex; gap: 2px; padding: 2px; margin-bottom: 10px; border: 1px solid var(--border, #d0d5dd); border-radius: 8px; }
+.pick-kinds button { border: 0; background: transparent; padding: 5px 14px; border-radius: 6px; font: inherit; font-size: 13px; color: inherit; opacity: .7; cursor: pointer; }
+.pick-kinds button[aria-selected="true"] { background: var(--hover, rgba(0,0,0,.07)); font-weight: 600; opacity: 1; }
+.job-row .kind { font-size: 11px; opacity: .65; text-transform: uppercase; letter-spacing: .04em; margin-right: 6px; }
 #job-list { list-style: none; padding: 0; margin: 6px 0 0; }
+.pick-kinds { display: inline-flex; gap: 2px; padding: 2px; margin-bottom: 10px; border: 1px solid var(--border, #d0d5dd); border-radius: 8px; }
+.pick-kinds button { border: 0; background: transparent; padding: 5px 14px; border-radius: 6px; font: inherit; font-size: 13px; color: inherit; opacity: .7; cursor: pointer; }
+.pick-kinds button[aria-selected="true"] { background: var(--hover, rgba(0,0,0,.07)); font-weight: 600; opacity: 1; }
+.job-row .kind { font-size: 11px; opacity: .65; text-transform: uppercase; letter-spacing: .04em; margin-right: 6px; }
 #job-list li.job-row {
   display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px;
   margin-bottom: 6px; cursor: pointer;
 }
+.pick-kinds { display: inline-flex; gap: 2px; padding: 2px; margin-bottom: 10px; border: 1px solid var(--border, #d0d5dd); border-radius: 8px; }
+.pick-kinds button { border: 0; background: transparent; padding: 5px 14px; border-radius: 6px; font: inherit; font-size: 13px; color: inherit; opacity: .7; cursor: pointer; }
+.pick-kinds button[aria-selected="true"] { background: var(--hover, rgba(0,0,0,.07)); font-weight: 600; opacity: 1; }
+.job-row .kind { font-size: 11px; opacity: .65; text-transform: uppercase; letter-spacing: .04em; margin-right: 6px; }
 #job-list li.job-row:hover { border-color: var(--primary); background: #f5f8ff; }
+.pick-kinds { display: inline-flex; gap: 2px; padding: 2px; margin-bottom: 10px; border: 1px solid var(--border, #d0d5dd); border-radius: 8px; }
+.pick-kinds button { border: 0; background: transparent; padding: 5px 14px; border-radius: 6px; font: inherit; font-size: 13px; color: inherit; opacity: .7; cursor: pointer; }
+.pick-kinds button[aria-selected="true"] { background: var(--hover, rgba(0,0,0,.07)); font-weight: 600; opacity: 1; }
+.job-row .kind { font-size: 11px; opacity: .65; text-transform: uppercase; letter-spacing: .04em; margin-right: 6px; }
 #job-list li.job-row.current { border-color: var(--green); background: #f3fbf5; }
+.pick-kinds { display: inline-flex; gap: 2px; padding: 2px; margin-bottom: 10px; border: 1px solid var(--border, #d0d5dd); border-radius: 8px; }
+.pick-kinds button { border: 0; background: transparent; padding: 5px 14px; border-radius: 6px; font: inherit; font-size: 13px; color: inherit; opacity: .7; cursor: pointer; }
+.pick-kinds button[aria-selected="true"] { background: var(--hover, rgba(0,0,0,.07)); font-weight: 600; opacity: 1; }
+.job-row .kind { font-size: 11px; opacity: .65; text-transform: uppercase; letter-spacing: .04em; margin-right: 6px; }
 #job-list .jr-main { flex: 1; min-width: 0; }
+.pick-kinds { display: inline-flex; gap: 2px; padding: 2px; margin-bottom: 10px; border: 1px solid var(--border, #d0d5dd); border-radius: 8px; }
+.pick-kinds button { border: 0; background: transparent; padding: 5px 14px; border-radius: 6px; font: inherit; font-size: 13px; color: inherit; opacity: .7; cursor: pointer; }
+.pick-kinds button[aria-selected="true"] { background: var(--hover, rgba(0,0,0,.07)); font-weight: 600; opacity: 1; }
+.job-row .kind { font-size: 11px; opacity: .65; text-transform: uppercase; letter-spacing: .04em; margin-right: 6px; }
 #job-list .jr-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-kinds { display: inline-flex; gap: 2px; padding: 2px; margin-bottom: 10px; border: 1px solid var(--border, #d0d5dd); border-radius: 8px; }
+.pick-kinds button { border: 0; background: transparent; padding: 5px 14px; border-radius: 6px; font: inherit; font-size: 13px; color: inherit; opacity: .7; cursor: pointer; }
+.pick-kinds button[aria-selected="true"] { background: var(--hover, rgba(0,0,0,.07)); font-weight: 600; opacity: 1; }
+.job-row .kind { font-size: 11px; opacity: .65; text-transform: uppercase; letter-spacing: .04em; margin-right: 6px; }
 #job-list .meta { color: var(--muted); font-size: 12px; margin-top: 2px; }
 .stage { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #eef2f6; color: #475467; text-transform: capitalize; white-space: nowrap; }
 .due { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
 .due.late { color: var(--red); font-weight: 600; }
+.pick-kinds { display: inline-flex; gap: 2px; padding: 2px; margin-bottom: 10px; border: 1px solid var(--border, #d0d5dd); border-radius: 8px; }
+.pick-kinds button { border: 0; background: transparent; padding: 5px 14px; border-radius: 6px; font: inherit; font-size: 13px; color: inherit; opacity: .7; cursor: pointer; }
+.pick-kinds button[aria-selected="true"] { background: var(--hover, rgba(0,0,0,.07)); font-weight: 600; opacity: 1; }
+.job-row .kind { font-size: 11px; opacity: .65; text-transform: uppercase; letter-spacing: .04em; margin-right: 6px; }
 #job-list li.empty { color: var(--muted); padding: 14px 4px; }

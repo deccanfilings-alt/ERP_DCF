@@ -35,6 +35,8 @@ To stop a PC from sending time, revoke it on the CRM's Workspace page, or click 
   The **⬇ button** at the top right of the address bar shows progress and turns green when a file is done.
   Click it to see all downloads (kept after a restart): **Open**, **Show in folder**, **Cancel**, or **Open downloads folder**.
 - **Private break** pauses tracking. Only the length of the break is logged.
+  - If you are clocked in on the CRM, the break also pauses your CRM clock, and a break you take in the CRM pauses the app (0.1.12+). One press is enough.
+  - After you clock out in the CRM, the app shows **Clocked out** and records nothing until you clock in again.
 - **Open in Chrome:** use this if a portal doesn't work in the app. It's logged as "opened outside the app".
 - **Closing and reopening:** your open tabs and the job you were on come back when you start the app again, even after a restart. You don't need a new pairing code. Open it from the Start menu, the Desktop shortcut, or the **Workspace app** button at the top of any CRM page. That button can also open GST, Income Tax, MCA or TRACES straight in the app.
 - The tray icon is always visible. Green means tracking is on, and amber means you're on a private break.

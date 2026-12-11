@@ -44,6 +44,8 @@ describe("Tracker", () => {
       {
         id: "id-1",
         job_id: "job-1",
+        action_item_id: null,
+        contact_id: null,
         domain: "services.gst.gov.in",
         path: "/returns",
         title: "GSTR-3B [PAN]",
@@ -54,6 +56,19 @@ describe("Tracker", () => {
         idle_seconds: 0,
         clicks: 0,
       },
+    ]);
+  });
+
+  it("carries the task and client picked (0.1.11) and closes the segment when they change", () => {
+    tr.setWork({ job_id: "job-1", action_item_id: "task-1", contact_id: "client-1" });
+    tr.focusTab(GST);
+    at(20);
+    tr.setWork({ job_id: null, action_item_id: null, contact_id: "client-2" });
+    at(30);
+    tr.flush();
+    expect(out.map((s) => [s.job_id, s.action_item_id, s.contact_id, s.active_seconds])).toEqual([
+      ["job-1", "task-1", "client-1", 20],
+      [null, null, "client-2", 10],
     ]);
   });
 
@@ -68,7 +83,7 @@ describe("Tracker", () => {
     expect(out[0].clicks).toBe(3);
     // The segment carries no click detail beyond the count.
     expect(Object.keys(out[0]).sort()).toEqual(
-      ["active_seconds", "category", "clicks", "domain", "ended_at", "id", "idle_seconds", "job_id", "path", "started_at", "title"].sort(),
+      ["action_item_id", "active_seconds", "category", "clicks", "contact_id", "domain", "ended_at", "id", "idle_seconds", "job_id", "path", "started_at", "title"].sort(),
     );
   });
 
@@ -225,5 +240,24 @@ describe("Tracker", () => {
     at(5);
     tr.flush();
     expect(out[0].title).toBe("Payment [PHONE]");
+  });
+});
+
+describe("clocked out in the CRM (linked break)", () => {
+  it("tracks nothing and logs nothing while off shift", () => {
+    tr.focusTab(GST);
+    at(60);
+    tr.setOffShift(true);
+    expect(out).toHaveLength(1); // the minute before clock-out
+    at(600);
+    tr.tick();
+    tr.setOffShift(true);
+    expect(tr.peek()).toBeNull();
+    tr.setOffShift(false);
+    at(660);
+    tr.flush();
+    expect(out).toHaveLength(2);
+    expect(out[1].active_seconds).toBe(60);
+    expect(out.some((s) => s.category === "break")).toBe(false);
   });
 });
