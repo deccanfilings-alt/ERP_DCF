@@ -1,10 +1,12 @@
 import { cleanTitle, cleanUrl, DEFAULT_RULES, type Category, type CategoryRules } from "./privacy";
+import { NO_WORK, type WorkIds } from "./work";
 
 /**
  * Turns browser events into activity segments (docs/workspace.md §3).
  *
- * One segment = time in one portal-pane tab on one site for one job.
- * A segment closes on: tab change, a different domain, job change, idle
+ * One segment = time in one portal-pane tab on one site for one piece of
+ * work (job, task or client; 0.1.11).
+ * A segment closes on: tab change, a different domain, work change, idle
  * start, app blur longer than 60 s, private break, or every 5 minutes.
  * The CRM pane is never tracked: focusing it closes the segment.
  *
@@ -18,6 +20,10 @@ import { cleanTitle, cleanUrl, DEFAULT_RULES, type Category, type CategoryRules 
 export interface Segment {
   id: string;
   job_id: string | null;
+  /** The task being worked on (0.1.11). */
+  action_item_id: string | null;
+  /** The client: picked, or the job's / task's (the CRM fills it in if missing). */
+  contact_id: string | null;
   domain: string;
   path: string | null;
   title: string | null;
@@ -47,7 +53,7 @@ interface Open {
   path: string | null;
   title: string | null;
   category: Category;
-  job: string | null;
+  work: WorkIds;
   start: number;
   clicks: number;
 }
@@ -60,7 +66,7 @@ export class Tracker {
   private readonly capMs: number;
   private readonly graceMs: number;
 
-  private job: string | null = null;
+  private work: WorkIds = NO_WORK;
   private tab: { id: number; url: string; title: string } | null = null;
   private appFocused = true;
   private blurAt: number | null = null;
@@ -82,12 +88,17 @@ export class Tracker {
   }
 
   get activeJob(): string | null {
-    return this.job;
+    return this.work.job_id;
   }
 
-  /** "Working on" job; null = none (still counted as general time). */
+  /** "Working on" job only (older callers); null = none. */
   setJob(jobId: string | null): void {
-    this.job = jobId;
+    this.setWork({ ...NO_WORK, job_id: jobId });
+  }
+
+  /** "Working on" job / task / client; all null = none (still counted as general time). */
+  setWork(ids: WorkIds): void {
+    this.work = { job_id: ids.job_id ?? null, action_item_id: ids.action_item_id ?? null, contact_id: ids.contact_id ?? null };
     this.reconcile();
   }
 
@@ -167,7 +178,7 @@ export class Tracker {
     if (end - start >= 1000) {
       this.emit({
         id: this.uuid(),
-        job_id: null,
+        ...NO_WORK,
         domain: "break",
         path: null,
         title: null,
@@ -189,7 +200,7 @@ export class Tracker {
     const at = new Date(this.now()).toISOString();
     this.emit({
       id: this.uuid(),
-      job_id: this.job,
+      ...this.work,
       domain: c.domain,
       path: c.path,
       title: null,
@@ -235,19 +246,19 @@ export class Tracker {
     const kind = this.idle ? "idle" : "active";
     return {
       kind,
-      key: `${kind}|${c.domain}|${this.job ?? ""}`,
+      key: `${kind}|${c.domain}|${this.work.job_id ?? ""}|${this.work.action_item_id ?? ""}|${this.work.contact_id ?? ""}`,
       domain: c.domain,
       path: c.path,
       title: cleanTitle(this.tab.title, c.category),
       category: c.category,
-      job: this.job,
+      work: this.work,
     };
   }
 
   private reconcile(): void {
     const w = this.wanted();
     if (this.open && w && this.open.key === w.key) {
-      // Same site, same job: keep the segment, take the newer title.
+      // Same site, same work: keep the segment, take the newer title.
       if (w.title) this.open.title = w.title;
       return;
     }
@@ -288,7 +299,7 @@ export class Tracker {
     }
     return {
       id: o.id,
-      job_id: o.job,
+      ...o.work,
       domain: o.domain,
       path: o.path,
       title: o.title,

@@ -55,6 +55,8 @@ export function breakSegment(id: string, start: number, end: number): Segment | 
   return {
     id,
     job_id: null,
+    action_item_id: null,
+    contact_id: null,
     domain: "break",
     path: null,
     title: null,

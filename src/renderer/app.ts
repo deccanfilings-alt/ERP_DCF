@@ -3,13 +3,15 @@
 // `bridge` here.
 
 interface TabInfo { id: number; url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean; zoom: number; blank: boolean }
-interface Job { id: string; service_name: string; website_order_id: string; client_name: string | null; stage: string; due_date: string | null; mine: boolean }
+type WorkKind = "job" | "task" | "client";
+/** A job, task or client (main checks it again: shared/work.ts). */
+interface Work { kind: WorkKind; id: string; title: string; detail: string; client_name: string | null; due_date: string | null; website_order_id: string | null; mine: boolean }
 interface DownloadRow { id: number; name: string; folder: string; state: string; received: number; total: number; at: string; missing: boolean }
 interface AppState {
   crmUrl: string;
   paired: boolean;
   userName: string | null;
-  job: Job | null;
+  work: Work | null;
   onBreak: boolean;
   tabs: TabInfo[];
   activeTabId: number | null;
@@ -79,6 +81,8 @@ const ICONS: Record<string, string> = {
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
   shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/>',
   briefcase: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/>',
+  task: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   file: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>',
 };
 
@@ -152,8 +156,11 @@ function greeting(): string {
   return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
 }
 
-function jobTitle(j: Job): string {
-  return [j.service_name, j.client_name].filter(Boolean).join(" · ");
+const KIND_NAME: Record<WorkKind, string> = { job: "Job", task: "Task", client: "Client" };
+const KIND_ICON: Record<WorkKind, string> = { job: "briefcase", task: "task", client: "user" };
+
+function workTitle(w: Work): string {
+  return w.kind === "client" ? w.title : [w.title, w.client_name].filter(Boolean).join(" · ");
 }
 
 // ---------------------------------------------------------------
@@ -208,21 +215,21 @@ function render(s: AppState, dragRatio?: number): void {
 
 function renderTopBar(s: AppState): void {
   const label = $("job-label");
-  if (s.job) {
-    label.textContent = jobTitle(s.job);
+  if (s.work) {
+    label.textContent = `${s.work.kind === "job" ? "" : `${KIND_NAME[s.work.kind]}: `}${workTitle(s.work)}`;
     label.className = "job";
-    $("job-change").title = `${s.job.website_order_id} · ${jobTitle(s.job)}\nClick to change`;
+    $("job-change").title = `${KIND_NAME[s.work.kind]} · ${[workTitle(s.work), s.work.detail].filter(Boolean).join(" · ")}\nClick to change`;
   } else {
-    label.textContent = "No job selected";
+    label.textContent = "Nothing picked";
     label.className = "job none";
-    $("job-change").title = "Pick the job you're working on";
+    $("job-change").title = "Pick the job, task or client you're working on";
   }
-  $("job-dot").className = `dot${s.job ? " on" : ""}`;
-  if ((s.job?.id ?? null) !== lastJobId) {
-    lastJobId = s.job?.id ?? null;
+  $("job-dot").className = `dot${s.work ? " on" : ""}`;
+  if ((s.work?.id ?? null) !== lastJobId) {
+    lastJobId = s.work?.id ?? null;
     jobSince = Date.now();
   }
-  $("job-none").hidden = !s.job;
+  $("job-none").hidden = !s.work;
 
   const tracking = $("tracking");
   tracking.className = s.onBreak ? "pill paused" : "pill on";
@@ -322,22 +329,22 @@ function renderStart(s: AppState): void {
 
   // The job card
   const card = $("start-job");
-  card.className = `start-job${s.job ? "" : " none"}`;
+  card.className = `start-job${s.work ? "" : " none"}`;
   const ic = el("span", { class: "ic" });
-  ic.appendChild(icon(s.job ? "briefcase" : "clock", 18));
+  ic.appendChild(icon(s.work ? KIND_ICON[s.work.kind] : "clock", 18));
   const txt = el("div", { class: "txt" });
-  if (s.job) {
+  if (s.work) {
     txt.append(
-      el("div", { class: "t1" }, `Working on ${jobTitle(s.job)}`),
-      el("div", { class: "t2" }, [s.job.website_order_id, s.job.stage.replace(/_/g, " "), s.job.due_date ? `due ${s.job.due_date}` : ""].filter(Boolean).join(" · ")),
+      el("div", { class: "t1" }, `Working on ${workTitle(s.work)}`),
+      el("div", { class: "t2" }, [KIND_NAME[s.work.kind], s.work.detail, s.work.due_date ? `due ${s.work.due_date}` : ""].filter(Boolean).join(" · ")),
     );
   } else {
     txt.append(
-      el("div", { class: "t1" }, "No job picked"),
-      el("div", { class: "t2" }, "Pick the job you're working on, so portal time counts towards it."),
+      el("div", { class: "t1" }, "Nothing picked"),
+      el("div", { class: "t2" }, "Pick the job, task or client you're working on, so portal time counts towards it."),
     );
   }
-  const pick = el("button", { type: "button", class: s.job ? "" : "primary" }, s.job ? "Change" : "Pick a job");
+  const pick = el("button", { type: "button", class: s.work ? "" : "primary" }, s.work ? "Change" : "Pick what you're on");
   pick.addEventListener("click", openJobPicker);
   card.replaceChildren(ic, txt, pick);
 
@@ -509,7 +516,7 @@ setInterval(() => {
 const timerEl = $("job-timer");
 const timerText = el("span");
 function tickTimer(): void {
-  if (!state?.job) {
+  if (!state?.work) {
     timerEl.replaceChildren();
     return;
   }
@@ -567,42 +574,67 @@ const todayKey = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
+// The picker: Jobs | Tasks | Clients (0.1.11).
 let searchTimer: number | undefined;
+let pickKind: WorkKind = "job";
+let loadSeq = 0;
+const PICK_TEXT: Record<WorkKind, { search: string; all: string; none: string; noneMine: string }> = {
+  job: { search: "Search service, order or client", all: "All open jobs (not only mine)", none: "No open jobs.", noneMine: "No open jobs assigned to you. Tick “All open jobs”." },
+  task: { search: "Search task or client", all: "All open tasks (not only mine)", none: "No open tasks.", noneMine: "No open tasks assigned to you. Tick “All open tasks”." },
+  client: { search: "Search name, company or phone", all: "All clients (not only the ones I handle)", none: "No clients match.", noneMine: "No clients handled by you. Search, or tick “All clients”." },
+};
+
 async function loadJobs(): Promise<void> {
+  const seq = ++loadSeq;
+  const kind = pickKind;
   const q = $<HTMLInputElement>("job-search").value.trim();
   const all = $<HTMLInputElement>("job-all").checked;
-  const res = (await bridge.invoke("jobs:list", { scope: all ? "all" : "mine", q: "" })) as { jobs?: Job[]; error?: string };
+  // Clients can be thousands: the CRM searches them. Jobs and tasks are
+  // filtered here, as you type.
+  const res = (await bridge.invoke("jobs:list", { kind, scope: all ? "all" : "mine", q: kind === "client" ? q : "" })) as { items?: Work[]; error?: string };
+  if (seq !== loadSeq) return; // a newer search is on its way
   $("job-error").textContent = res.error ?? "";
-  const needle = q.toLowerCase();
-  const jobs = (res.jobs ?? []).filter(
-    (j) => !needle || [j.service_name, j.website_order_id, j.client_name ?? ""].some((v) => v.toLowerCase().includes(needle)),
+  const needle = kind === "client" ? "" : q.toLowerCase();
+  const items = (res.items ?? []).filter(
+    (w) => !needle || [w.title, w.detail, w.client_name ?? ""].some((v) => v.toLowerCase().includes(needle)),
   );
   const today = todayKey();
+  const text = PICK_TEXT[kind];
   $("job-list").replaceChildren(
-    ...(jobs.length === 0
-      ? [el("li", { class: "empty" }, res.error ? "" : all ? "No open jobs." : "No open jobs assigned to you. Tick “All open jobs”.")]
-      : jobs.map((j) => {
-          const li = el("li", { class: `job-row${state?.job?.id === j.id ? " current" : ""}` });
+    ...(items.length === 0
+      ? [el("li", { class: "empty" }, res.error ? "" : all || q ? text.none : text.noneMine)]
+      : items.map((w) => {
+          const li = el("li", { class: `job-row${state?.work?.kind === w.kind && state.work.id === w.id ? " current" : ""}` });
           const main = el("div", { class: "jr-main" });
-          main.append(
-            el("div", { class: "jr-title" }, `${j.service_name}${j.client_name ? ` · ${j.client_name}` : ""}`),
-            el("div", { class: "meta" }, j.website_order_id),
-          );
-          li.append(main, el("span", { class: "stage" }, j.stage.replace(/_/g, " ")));
-          if (j.due_date) li.append(el("span", { class: `due${j.due_date < today ? " late" : ""}` }, `due ${j.due_date}`));
+          main.append(el("div", { class: "jr-title" }, workTitle(w)), el("div", { class: "meta" }, w.detail));
+          li.append(main);
+          if (w.due_date) li.append(el("span", { class: `due${w.due_date < today ? " late" : ""}` }, `due ${w.due_date}`));
           li.addEventListener("click", async () => {
-            await bridge.invoke("job:set", { job: j as unknown as Record<string, unknown> });
+            await bridge.invoke("job:set", { work: w as unknown as Record<string, unknown> });
             closeDialog();
           });
           return li;
         })),
   );
 }
+
+function setPickKind(kind: WorkKind): void {
+  pickKind = kind;
+  document.querySelectorAll<HTMLButtonElement>(".pick-kinds [data-kind]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.kind === kind)));
+  $<HTMLInputElement>("job-search").placeholder = PICK_TEXT[kind].search;
+  $("job-all-label").textContent = PICK_TEXT[kind].all;
+  $("job-list").replaceChildren();
+  void loadJobs();
+}
+document.querySelectorAll<HTMLButtonElement>(".pick-kinds [data-kind]").forEach((b) =>
+  b.addEventListener("click", () => setPickKind(b.dataset.kind as WorkKind)),
+);
 function openJobPicker(): void {
   if (!state?.paired) return openDialog("pair-dialog", true);
   openDialog("job-dialog");
   $<HTMLInputElement>("job-search").focus();
-  void loadJobs();
+  // Open on the kind you're working on (jobs if nothing).
+  setPickKind(state?.work?.kind ?? pickKind);
 }
 $("job-change").addEventListener("click", openJobPicker);
 $("job-search").addEventListener("input", () => {
@@ -610,7 +642,7 @@ $("job-search").addEventListener("input", () => {
   searchTimer = window.setTimeout(() => void loadJobs(), 200);
 });
 $("job-all").addEventListener("change", () => void loadJobs());
-$("job-none").addEventListener("click", () => void bridge.invoke("job:set", { job: null }));
+$("job-none").addEventListener("click", () => void bridge.invoke("job:set", { work: null }));
 
 // ---------------------------------------------------------------
 // Toolbar

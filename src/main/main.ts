@@ -22,7 +22,7 @@ import {
   addressToUrl,
   chromeUserAgent,
   deepLinkFromArgv,
-  downloadFolderParts,
+  workFolderParts,
   isWebUrl,
   parseDeepLink,
   pickDownloadsRoot,
@@ -38,12 +38,12 @@ import {
   UnpairedError,
   currentPairing,
   forgetPairing,
-  listJobs,
+  listWork,
   loadPairing,
   pair,
   syncOnce,
-  type WorkspaceJob,
 } from "./crm";
+import { WORK_KINDS, toWorkItem, workIds, type WorkItem, type WorkKind } from "../shared/work";
 import { TabManager, portalSession, type Tab } from "./tabs";
 import { Updater } from "./updater";
 
@@ -98,7 +98,8 @@ let crmCollapsed = false;
 // A dialog is open in the UI: hide the web views ("tabs" keeps the CRM visible).
 let overlay: false | "all" | "tabs" = false;
 let panes = { crmW: 0, rightX: 0 };
-let job: WorkspaceJob | null = null;
+/** What you're working on: a job, task or client (0.1.11), or nothing. */
+let work: WorkItem | null = null;
 let lastSync: { at: string; ok: boolean; message: string } | null = null;
 let pendingLink: DeepLink | null = deepLinkFromArgv(process.argv);
 let quitting = false;
@@ -151,7 +152,7 @@ function snapshot() {
     crmUrl: CRM_URL,
     paired: !!p,
     userName: p?.userName ?? null,
-    job,
+    work,
     onBreak: tracker?.onBreak ?? false,
     tabs: tabs ? tabs.list() : [],
     activeTabId: tabs?.activeId ?? null,
@@ -205,7 +206,7 @@ function saveSessionNow(): void {
     const live = tabs.tabs.filter((t) => !t.view.webContents.isDestroyed());
     const urls = live.map((t) => t.view.webContents.getURL());
     const active = live.findIndex((t) => t.id === tabs.activeId);
-    const data = JSON.stringify(makeSession(urls, active, job?.id ?? null));
+    const data = JSON.stringify(makeSession(urls, active, work ? { kind: work.kind, id: work.id } : null));
     const tmp = `${sessionFile()}.tmp`;
     fs.writeFileSync(tmp, data);
     fs.renameSync(tmp, sessionFile());
@@ -233,12 +234,13 @@ function restoreSession(restoreJob: boolean): void {
     tabs.activate(front.id);
     focusTab(front);
   }
-  if (restoreJob && saved.jobId && currentPairing()) {
-    listJobs({ id: saved.jobId })
+  const last = saved.work;
+  if (restoreJob && last && currentPairing()) {
+    listWork(last.kind, { id: last.id })
       .then(([found]) => {
-        if (found && !job) setJob(found);
+        if (found && !work) setWork(found);
       })
-      .catch(() => undefined); // offline or job gone: start with no job
+      .catch(() => undefined); // offline, or it's gone: start with nothing picked
   }
   push();
 }
@@ -246,9 +248,9 @@ function restoreSession(restoreJob: boolean): void {
 // ---------------------------------------------------------------
 // Jobs and deep links
 // ---------------------------------------------------------------
-function setJob(next: WorkspaceJob | null): void {
-  job = next;
-  tracker.setJob(next?.id ?? null);
+function setWork(next: WorkItem | null): void {
+  work = next;
+  tracker.setWork(workIds(next));
   push();
 }
 
@@ -340,12 +342,12 @@ async function handleDeepLink(link: DeepLink): Promise<void> {
     return;
   }
   try {
-    const [found] = await listJobs({ id: link.jobId });
+    const [found] = await listWork("job", { id: link.jobId });
     if (!found) {
       void dialog.showMessageBox({ type: "warning", message: "That job wasn't found in the CRM for your account." });
       return;
     }
-    setJob(found);
+    setWork(found);
     if (link.portal) openQuick(link.portal);
   } catch (e) {
     if (e instanceof UnpairedError) {
@@ -357,7 +359,7 @@ async function handleDeepLink(link: DeepLink): Promise<void> {
 
 function unpaired(): void {
   forgetPairing();
-  setJob(null);
+  setWork(null);
   push();
 }
 
@@ -483,7 +485,7 @@ function saveDownloadsSoon(): void {
 function wireDownloads(): void {
   loadDownloads();
   portalSession().on("will-download", (_e, item) => {
-    const dir = path.join(downloadsRoot(), ...downloadFolderParts(job));
+    const dir = path.join(downloadsRoot(), ...workFolderParts(work));
     fs.mkdirSync(dir, { recursive: true });
     const name = uniqueFileName(item.getFilename(), (n) => fs.existsSync(path.join(dir, n)));
     const file = path.join(dir, name);
@@ -611,30 +613,24 @@ function wireIpc(): void {
     return { ok: true };
   });
 
+  // The picker: jobs, tasks or clients (channel name kept from 0.1.10).
   handle("jobs:list", async (a) => {
+    const kind: WorkKind = WORK_KINDS.find((k) => k === a.kind) ?? "job";
     try {
-      return { jobs: await listJobs({ scope: a.scope === "all" ? "all" : "mine", q: str(a.q, 100) }) };
+      return { items: await listWork(kind, { scope: a.scope === "all" ? "all" : "mine", q: str(a.q, 100) }) };
     } catch (e) {
       if (e instanceof UnpairedError) unpaired();
       return { error: (e as Error).message };
     }
   });
   handle("job:set", (a) => {
-    const j = a.job as WorkspaceJob | null;
-    if (j && (typeof j.id !== "string" || !/^[0-9a-f-]{36}$/i.test(j.id))) throw new Error("bad job");
-    setJob(
-      j
-        ? {
-            id: j.id,
-            service_name: str(j.service_name, 200),
-            website_order_id: str(j.website_order_id, 64),
-            client_name: j.client_name ? str(j.client_name, 200) : null,
-            stage: str(j.stage, 40),
-            due_date: j.due_date ? str(j.due_date, 10) : null,
-            mine: !!j.mine,
-          }
-        : null,
-    );
+    if (a.work === null || a.work === undefined) {
+      setWork(null);
+      return { ok: true };
+    }
+    const w = toWorkItem(a.work);
+    if (!w) throw new Error("bad work item");
+    setWork(w);
     return { ok: true };
   });
 

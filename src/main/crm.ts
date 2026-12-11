@@ -6,6 +6,7 @@ import { app, safeStorage } from "electron";
 import type { JobInfo } from "../shared/links";
 import type { DurableQueue } from "../shared/queue";
 import type { Segment } from "../shared/tracker";
+import { jobToWork, toWorkItem, type WorkItem, type WorkKind } from "../shared/work";
 
 /**
  * Talking to the CRM: pairing, the device token (kept encrypted with
@@ -131,6 +132,28 @@ export async function listJobs(opts: { scope?: "mine" | "all"; q?: string; id?: 
   if (res.status === 401) throw new UnpairedError(await errorOf(res, "Not paired"));
   if (!res.ok) throw new Error(await errorOf(res, "Could not load jobs"));
   return ((await res.json()) as { jobs: WorkspaceJob[] }).jobs;
+}
+
+/**
+ * Jobs, tasks or clients for the picker (CRM GET /api/workspace/work).
+ * A CRM without that route (404) still gives jobs, through /api/workspace/jobs.
+ */
+export async function listWork(kind: WorkKind, opts: { scope?: "mine" | "all"; q?: string; id?: string }): Promise<WorkItem[]> {
+  if (!token) throw new UnpairedError("Not paired");
+  const p = new URLSearchParams({ kind });
+  if (opts.id) p.set("id", opts.id);
+  if (opts.scope) p.set("scope", opts.scope);
+  if (opts.q) p.set("q", opts.q);
+  const res = await call(`/api/workspace/work?${p}`);
+  if (res.status === 401) throw new UnpairedError(await errorOf(res, "Not paired"));
+  if (res.status === 404 && kind === "job") {
+    const jobs = await listJobs(opts);
+    return jobs.map(jobToWork).filter((w): w is WorkItem => !!w);
+  }
+  if (res.status === 404) throw new Error("The CRM doesn't list tasks and clients yet.");
+  if (!res.ok) throw new Error(await errorOf(res, "Could not load the list"));
+  const body = (await res.json()) as { items?: unknown[] };
+  return (body.items ?? []).map(toWorkItem).filter((w): w is WorkItem => !!w);
 }
 
 export type SyncResult = { sent: number; dropped: number } | { error: string; unpaired?: boolean };

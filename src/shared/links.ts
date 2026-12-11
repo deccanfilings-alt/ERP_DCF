@@ -1,3 +1,5 @@
+import type { WorkItem } from "./work";
+
 /**
  * Deep links, quick buttons and download folders. Pure functions.
  */
@@ -94,6 +96,20 @@ export function pickDownloadsRoot(candidates: readonly string[], usable: (dir: s
 export function downloadFolderParts(job: JobInfo | null): string[] {
   if (!job) return ["Unsorted"];
   return [safeName(job.client_name ?? "", "No client"), safeName(`${job.website_order_id} - ${job.service_name}`, job.id)];
+}
+
+/**
+ * Download folders for what you're working on (0.1.11). Jobs keep the
+ * same folders as before; a task goes under its client in "Task - <title>";
+ * a client gets its own folder.
+ */
+export function workFolderParts(w: WorkItem | null): string[] {
+  if (!w) return ["Unsorted"];
+  if (w.kind === "job") {
+    return downloadFolderParts({ id: w.id, service_name: w.title, website_order_id: w.website_order_id ?? "Job", client_name: w.client_name });
+  }
+  if (w.kind === "client") return [safeName(w.title, "No client")];
+  return [safeName(w.client_name ?? "", "No client"), safeName(`Task - ${w.title}`, w.id)];
 }
 
 /** "report.pdf" -> "report (2).pdf" until `exists` says it's free. */
