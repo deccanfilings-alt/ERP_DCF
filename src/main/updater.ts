@@ -10,13 +10,14 @@ import { fetchUpdateManifest } from "./crm";
 /**
  * Self-update: ask the CRM for the newest installer, download it in the
  * background, check the signature, size and sha256, then offer
- * "Restart now / Later". "Later" installs it when the app is next closed.
+ * "Restart now / Later". "Later" installs it when the app is next closed, or
+ * by itself when the person is away at a safe moment (shared/update-timing.ts).
  * The installer runs silently (/S) for the signed-in Windows user, so no
  * admin prompt (per-user install, from 0.1.8).
  */
 
 const FIRST_CHECK_MS = 60_000;
-const EVERY_MS = 4 * 60 * 60 * 1000;
+const EVERY_MS = 60 * 60 * 1000;
 const PART_TIMEOUT_MS = 10 * 60 * 1000;
 
 export interface UpdaterEvents {
@@ -28,6 +29,7 @@ export class Updater {
   private busy = false;
   private readyFile: string | null = null;
   private readyVersion: string | null = null;
+  private readyAt = 0;
   private launched = false;
   private timers: NodeJS.Timeout[] = [];
 
@@ -35,6 +37,11 @@ export class Updater {
 
   get pendingVersion(): string | null {
     return this.readyVersion;
+  }
+
+  /** How long the verified update has been waiting (0 if none). */
+  waitingMs(now = Date.now()): number {
+    return this.readyFile ? now - this.readyAt : 0;
   }
 
   start(): void {
@@ -64,6 +71,7 @@ export class Updater {
       const file = await this.download(m);
       this.readyFile = file;
       this.readyVersion = m.version;
+      this.readyAt = Date.now();
       this.events.ready(m.version);
     } catch (e) {
       console.warn("[update]", e instanceof Error ? e.message : e);

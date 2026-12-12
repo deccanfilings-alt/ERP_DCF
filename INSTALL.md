@@ -40,6 +40,7 @@ To stop a PC from sending time, revoke it on the CRM's Workspace page, or click 
 - **Open in Chrome:** use this if a portal doesn't work in the app. It's logged as "opened outside the app".
 - **Closing and reopening:** your open tabs and the job you were on come back when you start the app again, even after a restart. You don't need a new pairing code. Open it from the Start menu, the Desktop shortcut, or the **Workspace app** button at the top of any CRM page. That button can also open GST, Income Tax, MCA or TRACES straight in the app.
 - The tray icon is always visible. Green means tracking is on, and amber means you're on a private break.
+- **Updates:** the app downloads new versions itself and asks **Restart now** or **Later**. With Later (from 0.1.13) it updates by itself while you are away from the PC: on a break, after you clock out, at night, or once a day has passed. It never restarts while you are working. Your tabs and job come back afterwards.
 - **Start with Windows:** the app opens by itself when you sign in to Windows (from version 0.1.6). To turn this off, right-click the tray icon and untick **Start with Windows**; it stays off after that.
 
 ## What is and isn't recorded
