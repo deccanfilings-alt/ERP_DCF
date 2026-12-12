@@ -49,6 +49,7 @@ import { ShiftLink, type BreakAction, type Step } from "../shared/shift-link";
 import { WORK_KINDS, toWorkItem, workIds, type WorkItem, type WorkKind } from "../shared/work";
 import { TabManager, portalSession, type Tab } from "./tabs";
 import { Updater } from "./updater";
+import { autoInstallReason, hourInIndia } from "../shared/update-timing";
 
 // ---------------------------------------------------------------
 // Constants (the UI renders bars with the same heights)
@@ -498,6 +499,7 @@ function watchClock(): void {
 
 let idleTimer: NodeJS.Timeout | null = null;
 let isIdle = false;
+let screenLocked = false;
 function watchIdle(): void {
   idleTimer = setInterval(() => {
     const idle = powerMonitor.getSystemIdleTime();
@@ -509,12 +511,15 @@ function watchIdle(): void {
       tracker.idleEnd();
     }
     tracker.tick();
+    maybeAutoInstall(idle);
   }, 15_000);
   powerMonitor.on("lock-screen", () => {
+    screenLocked = true;
     isIdle = true;
     tracker.idleStart(0);
   });
   powerMonitor.on("unlock-screen", () => {
+    screenLocked = false;
     isIdle = false;
     tracker.idleEnd();
   });
@@ -886,13 +891,29 @@ function restartToUpdate(): void {
   if (updater?.launchInstaller(true)) app.quit();
 }
 
+/** A ready update installs itself when the person is away at a safe moment (shared/update-timing.ts). */
+function maybeAutoInstall(idleSeconds: number): void {
+  if (!updater?.pendingVersion || quitting) return;
+  const reason = autoInstallReason({
+    idleSeconds,
+    locked: screenLocked,
+    clock: shiftLink.clock,
+    hourIST: hourInIndia(new Date()),
+    waitingMs: updater.waitingMs(),
+  });
+  if (!reason) return;
+  console.log(`[update] installing ${updater.pendingVersion} by itself (${reason})`);
+  restartToUpdate();
+}
+
 function offerUpdate(version: string): void {
   updateTray();
   const opts = {
     type: "info" as const,
     title: "Deccan Filings Workspace",
     message: `Version ${version} is ready`,
-    detail: "Restart now to update (takes under a minute; your tabs and job come back). Or choose Later: it updates the next time you close the app.",
+    detail:
+      "Restart now to update (takes under a minute; your tabs and job come back). Or choose Later: it updates by itself when you are away from the PC (on break, after clocking out, at night, or after a day), or when you close the app.",
     buttons: ["Restart now", "Later"],
     defaultId: 0,
     cancelId: 1,
