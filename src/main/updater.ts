@@ -20,6 +20,20 @@ const FIRST_CHECK_MS = 60_000;
 const EVERY_MS = 60 * 60 * 1000;
 const PART_TIMEOUT_MS = 10 * 60 * 1000;
 
+/** What one check found (0.1.14: for the tray and the dfw command). */
+export type CheckResult =
+  | { state: "up-to-date"; latest: string | null }
+  | { state: "ready"; version: string }
+  | { state: "not-signed"; version: string }
+  | { state: "error"; error: string };
+
+export interface LastCheck {
+  at: number;
+  /** Newest version the CRM offered (null: none published, or not paired). */
+  latest: string | null;
+  error: string | null;
+}
+
 export interface UpdaterEvents {
   /** A verified installer is downloaded and ready to install. */
   ready(version: string): void;
@@ -32,11 +46,39 @@ export class Updater {
   private readyAt = 0;
   private launched = false;
   private timers: NodeJS.Timeout[] = [];
+  private running: Promise<CheckResult> | null = null;
+  private last: LastCheck | null = null;
 
   constructor(private readonly events: UpdaterEvents) {}
 
   get pendingVersion(): string | null {
     return this.readyVersion;
+  }
+
+  /** A check (and maybe a download) is under way. */
+  get busyNow(): boolean {
+    return this.busy;
+  }
+
+  /** The last time the CRM was asked, and what it said. */
+  get lastCheck(): LastCheck | null {
+    return this.last;
+  }
+
+  /** Ask the CRM for the newest version without downloading anything. Never throws. */
+  async peek(): Promise<CheckResult> {
+    try {
+      const m = parseManifest(await fetchUpdateManifest());
+      this.last = { at: Date.now(), latest: m?.version ?? null, error: null };
+      if (this.readyVersion) return { state: "ready", version: this.readyVersion };
+      if (!m || compareVersions(m.version, app.getVersion()) <= 0) return { state: "up-to-date", latest: m?.version ?? null };
+      if (!isSignedUpdate(m)) return { state: "not-signed", version: m.version };
+      return { state: "up-to-date", latest: m.version };
+    } catch (e) {
+      const error = e instanceof Error ? e.message : String(e);
+      this.last = { at: Date.now(), latest: this.last?.latest ?? null, error };
+      return { state: "error", error };
+    }
   }
 
   /** How long the verified update has been waiting (0 if none). */
@@ -57,24 +99,41 @@ export class Updater {
     this.timers = [];
   }
 
-  /** One check; never throws. */
-  async check(): Promise<void> {
-    if (this.busy || this.readyFile) return;
+  /**
+   * One check, downloading and verifying a newer version. Never throws.
+   * A check already under way is shared, not repeated. `announce: false`
+   * skips the "ready" event (the dfw update command installs straight away).
+   */
+  check(opts: { announce?: boolean } = {}): Promise<CheckResult> {
+    if (this.readyFile && this.readyVersion) return Promise.resolve({ state: "ready", version: this.readyVersion });
+    if (this.running) return this.running;
+    this.running = this.run(opts.announce !== false).finally(() => {
+      this.running = null;
+    });
+    return this.running;
+  }
+
+  private async run(announce: boolean): Promise<CheckResult> {
     this.busy = true;
     try {
       const m = parseManifest(await fetchUpdateManifest());
-      if (!m || compareVersions(m.version, app.getVersion()) <= 0) return;
+      this.last = { at: Date.now(), latest: m?.version ?? null, error: null };
+      if (!m || compareVersions(m.version, app.getVersion()) <= 0) return { state: "up-to-date", latest: m?.version ?? null };
       if (!isSignedUpdate(m)) {
         console.warn(`[update] ${m.version} is not signed by the update key; ignoring it.`);
-        return;
+        return { state: "not-signed", version: m.version };
       }
       const file = await this.download(m);
       this.readyFile = file;
       this.readyVersion = m.version;
       this.readyAt = Date.now();
-      this.events.ready(m.version);
+      if (announce) this.events.ready(m.version);
+      return { state: "ready", version: m.version };
     } catch (e) {
-      console.warn("[update]", e instanceof Error ? e.message : e);
+      const error = e instanceof Error ? e.message : String(e);
+      console.warn("[update]", error);
+      this.last = { at: Date.now(), latest: this.last?.latest ?? null, error };
+      return { state: "error", error };
     } finally {
       this.busy = false;
     }
@@ -91,6 +150,8 @@ export class Updater {
 
     const partial = `${final}.partial`;
     const out = fs.createWriteStream(partial);
+    // Errors are handled below; an unheard stream error would crash the app.
+    out.on("error", () => undefined);
     const hash = createHash("sha256");
     let total = 0;
     try {
@@ -115,7 +176,8 @@ export class Updater {
       }
       await new Promise<void>((resolve, reject) => out.end((err?: Error | null) => (err ? reject(err) : resolve())));
     } catch (e) {
-      out.destroy();
+      // The file opens in the background: let it close before deleting it.
+      if (!out.closed) await new Promise<void>((r) => (out.once("close", () => r()), out.destroy()));
       fs.rmSync(partial, { force: true });
       throw e;
     }
