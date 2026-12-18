@@ -110,4 +110,49 @@ describe("Updater", () => {
     await new Updater({ ready }).check();
     expect(ready).not.toHaveBeenCalled();
   });
+
+  it("says what each check found (0.1.14, for the tray and dfw)", async () => {
+    env.manifest = null;
+    expect(await new Updater({ ready: () => undefined }).check()).toEqual({ state: "up-to-date", latest: null });
+    publish({ version: "0.1.8", name: "DF-Workspace-Setup-0.1.8.exe" });
+    expect(await new Updater({ ready: () => undefined }).check()).toEqual({ state: "up-to-date", latest: "0.1.8" });
+    publish({}, generateKeyPairSync("ed25519").privateKey);
+    expect(await new Updater({ ready: () => undefined }).check()).toEqual({ state: "not-signed", version: "0.1.9" });
+    publish();
+    const u = new Updater({ ready: () => undefined });
+    expect(await u.check()).toEqual({ state: "ready", version: "0.1.9" });
+    expect(await u.check()).toEqual({ state: "ready", version: "0.1.9" });
+    expect(u.lastCheck?.latest).toBe("0.1.9");
+  });
+
+  it("shares a check already under way, and can skip the prompt", async () => {
+    publish();
+    const ready = vi.fn();
+    const u = new Updater({ ready });
+    const a = u.check({ announce: false });
+    const b = u.check();
+    expect(u.busyNow).toBe(true);
+    expect(await a).toEqual(await b);
+    expect(ready).not.toHaveBeenCalled();
+    expect(u.busyNow).toBe(false);
+    expect(u.pendingVersion).toBe("0.1.9");
+  });
+
+  it("peek tells the newest version without downloading", async () => {
+    publish();
+    const u = new Updater({ ready: () => undefined });
+    expect(await u.peek()).toEqual({ state: "up-to-date", latest: "0.1.9" });
+    expect(u.lastCheck?.latest).toBe("0.1.9");
+    expect(u.pendingVersion).toBeNull();
+    expect(fs.existsSync(installer())).toBe(false);
+  });
+
+  it("reports a failed check without throwing", async () => {
+    publish();
+    vi.stubGlobal("fetch", async () => {
+      throw new Error("offline");
+    });
+    const r = await new Updater({ ready: () => undefined }).check();
+    expect(r).toEqual({ state: "error", error: expect.any(String) });
+  });
 });

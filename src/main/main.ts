@@ -48,7 +48,9 @@ import {
 import { ShiftLink, type BreakAction, type Step } from "../shared/shift-link";
 import { WORK_KINDS, toWorkItem, workIds, type WorkItem, type WorkKind } from "../shared/work";
 import { TabManager, portalSession, type Tab } from "./tabs";
-import { Updater } from "./updater";
+import { Updater, type CheckResult } from "./updater";
+import { compareVersions } from "../shared/update";
+import { isSafeReplyPath, parseCliRequest, shimContent, type CliReply, type CliRequest } from "../shared/cli";
 import { autoInstallReason, hourInIndia } from "../shared/update-timing";
 
 // ---------------------------------------------------------------
@@ -81,7 +83,10 @@ if (SMOKE_DIR) app.setPath("userData", path.join(SMOKE_DIR, "userdata"));
 // Dev only: a separate profile folder, so testing never touches the real one.
 else if (!app.isPackaged && process.env.DFW_USER_DATA) app.setPath("userData", process.env.DFW_USER_DATA);
 
-if (!app.requestSingleInstanceLock()) {
+// A `dfw` terminal command (0.1.14) rides along to the running app here:
+// Chromium may reorder or add to argv, so this copy's own argv is sent too.
+const startCli = parseCliRequest(process.argv);
+if (!app.requestSingleInstanceLock(startCli ? { dfw: startCli } : undefined)) {
   app.quit();
   process.exit(0);
 }
@@ -875,9 +880,13 @@ function updateTray(): void {
         checked: app.getLoginItemSettings().openAtLogin,
         click: (m) => setAutoStart(m.checked),
       },
+      { type: "separator" },
+      { label: `Version ${app.getVersion()}`, enabled: false },
       ...(updater?.pendingVersion
         ? [{ label: `Restart to update to ${updater.pendingVersion}`, click: () => restartToUpdate() }]
-        : []),
+        : updater
+          ? [{ label: updater.busyNow ? "Checking for updates..." : "Check for updates", enabled: !updater.busyNow, click: () => void checkFromTray() }]
+          : []),
       { label: "Show", click: () => (win?.show(), win?.focus()) },
       { label: "Quit", click: () => app.quit() },
     ]),
@@ -889,6 +898,132 @@ function updateTray(): void {
 // ---------------------------------------------------------------
 function restartToUpdate(): void {
   if (updater?.launchInstaller(true)) app.quit();
+}
+
+/** Tray "Check for updates": check now and say what was found. */
+async function checkFromTray(): Promise<void> {
+  if (!updater) return;
+  const p = updater.check();
+  updateTray();
+  const r = await p;
+  updateTray();
+  // A new version shows the usual "ready" dialog (offerUpdate).
+  if (r.state === "ready") return;
+  const message =
+    r.state === "up-to-date"
+      ? `You have the newest version (${app.getVersion()}).`
+      : r.state === "not-signed"
+        ? `Version ${r.version} is on the CRM but isn't signed, so it wasn't installed.`
+        : "Couldn't check for updates. Check the internet connection and try again.";
+  const opts = { type: "info" as const, title: "Deccan Filings Workspace", message, buttons: ["OK"], noLink: true };
+  void (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts));
+}
+
+// ---------------------------------------------------------------
+// The `dfw` terminal command (0.1.14): status, check, update.
+// cli/dfw.ps1 starts the exe with --dfw-cmd and --dfw-reply; the answer is
+// written as JSON to the reply file (only a dfw-reply-*.json in temp).
+// ---------------------------------------------------------------
+let appReady = false;
+const pendingCli: CliRequest[] = [];
+
+function cliFromExtra(extra: unknown): CliRequest | null {
+  const d = (extra as { dfw?: { cmd?: unknown; reply?: unknown } } | null)?.dfw;
+  if (!d || typeof d.cmd !== "string" || typeof d.reply !== "string") return null;
+  return parseCliRequest([`--dfw-cmd=${d.cmd}`, `--dfw-reply=${d.reply}`]);
+}
+
+function realDir(dir: string): string {
+  try {
+    return fs.realpathSync.native(dir);
+  } catch {
+    return path.resolve(dir);
+  }
+}
+
+/** The reply file, with its folder's real name, if it's a safe place to write; else null. */
+function safeReplyFile(file: string): string | null {
+  if (!path.isAbsolute(file)) return null;
+  const real = path.join(realDir(path.dirname(file)), path.basename(file));
+  const temps = [app.getPath("temp"), process.env.TEMP, process.env.TMP].filter((t): t is string => !!t);
+  return temps.some((t) => isSafeReplyPath(real, realDir(t))) ? real : null;
+}
+
+function writeReply(file: string, r: CliReply): void {
+  try {
+    const tmp = `${file}.part`;
+    fs.writeFileSync(tmp, JSON.stringify(r, null, 2), "utf8");
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    console.warn("[dfw] could not write the reply:", e instanceof Error ? e.message : e);
+  }
+}
+
+function cliMessage(cmd: CliRequest["cmd"], r: CheckResult, paired: boolean): { ok: boolean; message: string } {
+  if (r.state === "error") return { ok: false, message: `Couldn't reach the CRM: ${r.error}` };
+  if (r.state === "not-signed") return { ok: false, message: `Version ${r.version} is on the CRM but isn't signed, so it won't be installed.` };
+  if (r.state === "ready") {
+    if (cmd === "update") return { ok: true, message: `Installing ${r.version} now. The app closes and reopens in under a minute.` };
+    return { ok: true, message: `Version ${r.version} is downloaded and verified. Run "dfw update" to install it now, or it installs by itself when you're away.` };
+  }
+  if (!paired) return { ok: false, message: "This app isn't paired with the CRM yet, so it can't check for updates." };
+  if (cmd === "status" && r.latest && compareVersions(r.latest, app.getVersion()) > 0) {
+    return { ok: true, message: `Version ${r.latest} is available. Run "dfw update" to get it.` };
+  }
+  return { ok: true, message: `You have the newest version (${app.getVersion()}).` };
+}
+
+async function runCli(req: CliRequest): Promise<void> {
+  if (!appReady) {
+    pendingCli.push(req);
+    return;
+  }
+  const file = safeReplyFile(req.reply);
+  if (!file) {
+    console.warn("[dfw] ignored a reply file outside temp");
+    return;
+  }
+  const paired = !!currentPairing();
+  const base = { cmd: req.cmd, installed: app.getVersion(), paired };
+  if (!updater) {
+    writeReply(file, { ...base, ok: false, latest: null, checkedAt: null, pending: null, downloading: false, message: "Updates are off in this copy of the app." });
+    return;
+  }
+  // "check" doesn't pop up the app's dialog: the terminal says what to do.
+  const result = req.cmd === "status" ? await updater.peek() : await updater.check({ announce: false });
+  updateTray();
+  const last = updater.lastCheck;
+  const { ok, message } = cliMessage(req.cmd, result, paired);
+  writeReply(file, {
+    ...base,
+    ok,
+    latest: last?.latest ?? null,
+    checkedAt: last ? new Date(last.at).toISOString() : null,
+    pending: updater.pendingVersion,
+    downloading: updater.busyNow,
+    message,
+  });
+  if (req.cmd === "update" && result.state === "ready") setTimeout(() => restartToUpdate(), 500);
+}
+
+/**
+ * Puts dfw.cmd in the user's WindowsApps folder (on PATH for every Windows
+ * user), pointing at this install's dfw.ps1. Installed builds only.
+ */
+function installCliShim(): void {
+  if (!app.isPackaged || process.platform !== "win32" || !process.env.LOCALAPPDATA) return;
+  const ps1 = path.join(process.resourcesPath, "cli", "dfw.ps1");
+  if (!fs.existsSync(ps1)) return;
+  const dir = path.join(process.env.LOCALAPPDATA, "Microsoft", "WindowsApps");
+  const file = path.join(dir, "dfw.cmd");
+  const want = shimContent(ps1);
+  try {
+    if (fs.existsSync(file) && fs.readFileSync(file, "utf8") === want) return;
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, want, "utf8");
+  } catch (e) {
+    console.warn("[dfw] could not add the dfw command:", e instanceof Error ? e.message : e);
+  }
 }
 
 /** A ready update installs itself when the person is away at a safe moment (shared/update-timing.ts). */
@@ -1079,7 +1214,12 @@ else if (process.env.DFW_DEV_PROTOCOL === "1" && !SMOKE_DIR) {
   app.setAsDefaultProtocolClient(PROTOCOL, process.execPath, [path.resolve(process.argv[1] ?? ".")]);
 }
 
-app.on("second-instance", (_e, argv) => {
+app.on("second-instance", (_e, argv, _cwd, extra) => {
+  const cli = cliFromExtra(extra) ?? parseCliRequest(argv);
+  if (cli) {
+    void runCli(cli);
+    return;
+  }
   const l = deepLinkFromArgv(argv);
   if (l) void handleDeepLink(l);
   else if (win) {
@@ -1118,7 +1258,10 @@ app.whenReady().then(() => {
   if (!SMOKE_DIR) {
     updater = new Updater({ ready: offerUpdate });
     updater.start();
+    installCliShim();
   }
+  appReady = true;
+  for (const c of [...(startCli ? [startCli] : []), ...pendingCli.splice(0)]) void runCli(c);
 });
 
 // Quit: close the open segment, try one last sync (max 5 s), then exit.

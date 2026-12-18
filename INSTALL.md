@@ -62,11 +62,25 @@ Clicks are not counted in the CRM pane, during a private break, or while the PC 
 
 From **0.1.8** the app updates itself:
 
-1. A paired app checks the CRM a minute after it starts and then every 4 hours.
+1. A paired app checks the CRM a minute after it starts and then every hour.
 2. If there's a newer version, it downloads it in the background.
 3. It shows **"Version x.y.z is ready"** with **Restart now** / **Later**. **Later** installs it the next time the app is closed
    (the tray menu also has **Restart to update**).
 4. The update installs silently in under a minute and the app reopens, with its tabs and job.
+
+**Check or update by hand (0.1.14+).** The tray menu shows the version and has **Check for updates**. From a
+terminal (PowerShell or Command Prompt) on that PC:
+
+| Command | What it does |
+|---|---|
+| `dfw status` | Installed version, newest version on the CRM, and any update waiting |
+| `dfw check` | Check now; a newer version is downloaded and verified, then waits (no pop-up) |
+| `dfw update` | Check, download, verify and install now; the app closes and reopens in under a minute |
+
+`dfw` downloads nothing itself: it asks the running app (starting it if needed), so every update still goes through
+the same signature and checksum checks. The app puts `dfw.cmd` in `%LOCALAPPDATA%\Microsoft\WindowsApps` (already on
+PATH) the first time 0.1.14 starts; open a new terminal after that. Uninstalling removes it. The script itself is
+`resources\cli\dfw.ps1` in the install folder.
 
 **Safety:** the app installs an update only if it was signed with the update key and the file matches the signed
 checksum. The private key is only on the publisher's PC (`%USERPROFILE%\.dfw-signing\workspace-update-key.pem`,

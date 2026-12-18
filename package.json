@@ -1,7 +1,7 @@
 {
   "name": "df-workspace",
   "productName": "Deccan Filings Workspace",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "private": true,
   "description": "Deccan Filings Workspace: the CRM and government portals side by side, with time logged per job.",
   "author": "Deccan Filings",
@@ -28,6 +28,15 @@
       "package.json"
     ],
     "asar": true,
+    "extraResources": [
+      {
+        "from": "cli",
+        "to": "cli",
+        "filter": [
+          "dfw.ps1"
+        ]
+      }
+    ],
     "win": {
       "target": [
         "nsis"
@@ -40,7 +49,8 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Deccan Filings Workspace",
-      "runAfterFinish": true
+      "runAfterFinish": true,
+    "include": "build/installer.nsh"
     },
     "protocols": [
       {
