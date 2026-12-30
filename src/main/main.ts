@@ -4,6 +4,7 @@ import {
   app,
   BaseWindow,
   Menu,
+  desktopCapturer,
   screen,
   Tray,
   WebContentsView,
@@ -30,6 +31,7 @@ import {
   type DeepLink,
 } from "../shared/links";
 import { DurableQueue } from "../shared/queue";
+import { allowPermission } from "../shared/media-permissions";
 import { makeSession, parseSession } from "../shared/session";
 import { MAX_DOWNLOADS, parseDownloads, serializeDownloads, summarize, type DownloadRow } from "../shared/downloads";
 import { Tracker, type Segment } from "../shared/tracker";
@@ -617,13 +619,27 @@ function wireDownloads(): void {
 // ---------------------------------------------------------------
 // Security: permissions and navigation for every web page
 // ---------------------------------------------------------------
-const ALLOWED_PERMISSIONS = new Set(["clipboard-sanitized-write", "fullscreen"]);
-
+// Clipboard and full screen everywhere; microphone, camera and screen sharing
+// only for the CRM's own pages (Team Chat calls), never for portal tabs
+// (src/shared/media-permissions.ts).
 function harden(): void {
-  for (const s of [portalSession(), crm!.webContents.session]) {
-    s.setPermissionRequestHandler((_wc, permission, cb) => cb(ALLOWED_PERMISSIONS.has(permission)));
-    s.setPermissionCheckHandler((_wc, permission) => ALLOWED_PERMISSIONS.has(permission));
+  for (const [s, home] of [
+    [portalSession(), null],
+    [crm!.webContents.session, CRM_URL],
+  ] as const) {
+    s.setPermissionRequestHandler((wc, permission, cb, details) =>
+      cb(allowPermission(permission, details.requestingUrl || wc.getURL(), home)),
+    );
+    s.setPermissionCheckHandler((_wc, permission, origin) => allowPermission(permission, origin, home));
   }
+  // "Share your screen" in a call: shares the whole main screen.
+  crm!.webContents.session.setDisplayMediaRequestHandler((request, cb) => {
+    if (!allowPermission("display-capture", request.frame?.url, CRM_URL)) return cb({});
+    desktopCapturer
+      .getSources({ types: ["screen"] })
+      .then((sources) => cb(sources[0] ? { video: sources[0] } : {}))
+      .catch(() => cb({}));
+  });
   portalSession().setUserAgent(chromeUserAgent(process.versions.chrome));
 
   app.on("web-contents-created", (_e, wc) => {
