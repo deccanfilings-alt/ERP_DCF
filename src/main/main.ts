@@ -620,26 +620,24 @@ function wireDownloads(): void {
 // Security: permissions and navigation for every web page
 // ---------------------------------------------------------------
 // Clipboard and full screen everywhere; microphone, camera and screen sharing
-// only for the CRM's own pages (Team Chat calls), never for portal tabs
+// only for the CRM's own pages (Team Chat calls), in the CRM pane or when the
+// CRM is opened in a tab (0.1.16). Portals never get them
 // (src/shared/media-permissions.ts).
 function harden(): void {
-  for (const [s, home] of [
-    [portalSession(), null],
-    [crm!.webContents.session, CRM_URL],
-  ] as const) {
+  for (const s of [portalSession(), crm!.webContents.session]) {
     s.setPermissionRequestHandler((wc, permission, cb, details) =>
-      cb(allowPermission(permission, details.requestingUrl || wc.getURL(), home)),
+      cb(allowPermission(permission, details.requestingUrl || wc.getURL(), CRM_URL)),
     );
-    s.setPermissionCheckHandler((_wc, permission, origin) => allowPermission(permission, origin, home));
+    s.setPermissionCheckHandler((_wc, permission, origin) => allowPermission(permission, origin, CRM_URL));
+    // "Share your screen" in a call: shares the whole main screen.
+    s.setDisplayMediaRequestHandler((request, cb) => {
+      if (!allowPermission("display-capture", request.frame?.url, CRM_URL)) return cb({});
+      desktopCapturer
+        .getSources({ types: ["screen"] })
+        .then((sources) => cb(sources[0] ? { video: sources[0] } : {}))
+        .catch(() => cb({}));
+    });
   }
-  // "Share your screen" in a call: shares the whole main screen.
-  crm!.webContents.session.setDisplayMediaRequestHandler((request, cb) => {
-    if (!allowPermission("display-capture", request.frame?.url, CRM_URL)) return cb({});
-    desktopCapturer
-      .getSources({ types: ["screen"] })
-      .then((sources) => cb(sources[0] ? { video: sources[0] } : {}))
-      .catch(() => cb({}));
-  });
   portalSession().setUserAgent(chromeUserAgent(process.versions.chrome));
 
   app.on("web-contents-created", (_e, wc) => {
