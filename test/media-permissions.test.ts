@@ -19,6 +19,12 @@ describe("media permissions", () => {
     expect(allowPermission("notifications", "https://crm.deccanfilings.com/", CRM)).toBe(false);
   });
 
+  it("the CRM opened in a tab gets them too; portals in tabs don't", () => {
+    expect(allowPermission("media", "https://crm.deccanfilings.com/team-chat", CRM)).toBe(true);
+    expect(allowPermission("media", "https://services.gst.gov.in/", CRM)).toBe(false);
+    expect(allowPermission("display-capture", "https://www.incometax.gov.in/", CRM)).toBe(false);
+  });
+
   it("clipboard and full screen stay allowed everywhere", () => {
     expect(allowPermission("fullscreen", "https://services.gst.gov.in/", null)).toBe(true);
     expect(allowPermission("clipboard-sanitized-write", "https://x.example/", null)).toBe(true);
