@@ -40,6 +40,7 @@ Dev-only settings:
 | `src/main/crm.ts` | Pairing, device token (DPAPI), job list, sync, update check. |
 | `src/main/updater.ts` | Self-update: download, check signature + sha256, install silently (from 0.1.8). |
 | `src/shared/media-permissions.ts` | Microphone, camera and screen sharing only for the CRM's own pages (Team Chat calls, 0.1.15; also the CRM opened in a tab, 0.1.16); portals never get them. |
+| `src/main/office-server.ts`, `office-host.ts`, `office-client.ts`, `src/office-ui/*`, `src/shared/office-protocol.ts` | Office files (0.1.17): the office PC shares folders, laptops open them over a direct WebRTC connection. See the CRM's docs/office-files.md. |
 | `src/shared/cli.ts` | The `dfw` terminal command (0.1.14): reading the request, the safe reply file. `cli/dfw.ps1` is the script. |
 | `src/shared/update.ts` | Update checks (pure): versions, the signed message, the built-in public key. |
 | `src/preload/ui-preload.ts` | Allow-listed IPC for the app's own UI only. |

@@ -4,6 +4,7 @@ import { contextBridge, ipcRenderer } from "electron";
 
 const CHANNELS = new Set([
   "state:get",
+  "office:open",
   "pair",
   "unpair",
   "jobs:list",
