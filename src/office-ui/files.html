@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:" />
+    <title>Office files</title>
+    <link rel="stylesheet" href="office.css" />
+  </head>
+  <body>
+    <header>
+      <span class="logo">DF</span>
+      <h1>Office files</h1>
+      <span id="server-name" class="server"></span>
+      <span id="status" class="status wait">Checking…</span>
+      <span class="spacer"></span>
+      <button id="refresh" type="button" title="Refresh">⟳ Refresh</button>
+    </header>
+    <div class="layout">
+      <nav id="folders" aria-label="Shared folders"></nav>
+      <main>
+        <section id="message" class="message"><p>Checking with the CRM…</p></section>
+        <section id="browser" hidden>
+          <div class="toolbar">
+            <button id="up" type="button" title="Up one folder">↑</button>
+            <div id="crumbs" class="crumbs"></div>
+            <span class="spacer"></span>
+            <input id="search" type="search" placeholder="Search by name in this folder…" aria-label="Search" />
+            <button id="search-go" type="button">Search</button>
+            <button id="upload" type="button" class="primary">⤒ Upload</button>
+          </div>
+          <p id="note" class="note"></p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Name</th><th>Modified</th><th class="size">Size</th><th></th></tr>
+              </thead>
+              <tbody id="list"></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+    <footer id="transfers" hidden></footer>
+    <p class="privacy">Opening, saving and uploading are logged (who, which file, when). Nothing can be deleted or renamed from here.</p>
+    <script src="files-window.js"></script>
+  </body>
+</html>

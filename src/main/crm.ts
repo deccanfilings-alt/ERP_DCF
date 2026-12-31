@@ -65,9 +65,9 @@ export function forgetPairing(): void {
   fs.rmSync(devicePath(), { force: true });
 }
 
-async function call(pathAndQuery: string, init: RequestInit = {}): Promise<Response> {
+async function call(pathAndQuery: string, init: RequestInit = {}, timeoutMs = TIMEOUT_MS): Promise<Response> {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     return await fetch(CRM_URL + pathAndQuery, {
       ...init,
@@ -113,6 +113,12 @@ export async function pair(code: string): Promise<Pairing> {
 }
 
 export class UnpairedError extends Error {}
+
+/** Office files (src/main/office-*.ts): a CRM request with this PC's device token. */
+export async function officeCall(pathAndQuery: string, init: RequestInit = {}, timeoutMs = TIMEOUT_MS): Promise<Response> {
+  if (!token) throw new UnpairedError("Not paired");
+  return call(pathAndQuery, init, timeoutMs);
+}
 
 /** The CRM's newest signed installer (raw; check it with parseManifest), or null if none / not paired. */
 export async function fetchUpdateManifest(): Promise<unknown | null> {

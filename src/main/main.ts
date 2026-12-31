@@ -12,6 +12,7 @@ import {
   ipcMain,
   nativeImage,
   powerMonitor,
+  session,
   shell,
   type IpcMainInvokeEvent,
   type NativeImage,
@@ -54,6 +55,17 @@ import { Updater, type CheckResult } from "./updater";
 import { compareVersions } from "../shared/update";
 import { isSafeReplyPath, parseCliRequest, shimContent, type CliReply, type CliRequest } from "../shared/cli";
 import { autoInstallReason, hourInIndia } from "../shared/update-timing";
+import { clearOpenedCopies, openOfficeFiles, wireOfficeClientIpc } from "./office-client";
+import {
+  addSharedFolder,
+  officeServerStatus,
+  removeSharedFolder,
+  resumeOfficeServer,
+  stopOfficeServerForQuit,
+  turnOffOfficeServer,
+  turnOnOfficeServer,
+  wireOfficeServerIpc,
+} from "./office-server";
 
 // ---------------------------------------------------------------
 // Constants (the UI renders bars with the same heights)
@@ -638,6 +650,9 @@ function harden(): void {
         .catch(() => cb({}));
     });
   }
+  // The app's own windows (the bar, Office files) never need a permission.
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, cb) => cb(permission === "clipboard-sanitized-write"));
+  session.defaultSession.setPermissionCheckHandler((_wc, permission) => permission === "clipboard-sanitized-write");
   portalSession().setUserAgent(chromeUserAgent(process.versions.chrome));
 
   app.on("web-contents-created", (_e, wc) => {
@@ -704,6 +719,7 @@ const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : N
 
 function wireIpc(): void {
   handle("state:get", () => snapshot());
+  handle("office:open", () => openOfficeFiles());
 
   handle("pair", async (a) => {
     await pair(str(a.code, 20));
@@ -888,6 +904,9 @@ function updateTray(): void {
       { label: status, enabled: false },
       { label: paused ? "End break" : "Take a break", click: () => pressBreak() },
       { type: "separator" },
+      { label: "Office files", click: () => openOfficeFiles() },
+      officeServerMenu(),
+      { type: "separator" },
       {
         label: "Start with Windows",
         type: "checkbox",
@@ -905,6 +924,72 @@ function updateTray(): void {
       { label: "Quit", click: () => app.quit() },
     ]),
   );
+}
+
+// ---------------------------------------------------------------
+// Office server (owners, on the office PC): share folders for Office files.
+// ---------------------------------------------------------------
+async function officeAction(fn: () => Promise<unknown>): Promise<void> {
+  try {
+    await fn();
+  } catch (e) {
+    void dialog.showMessageBox({ type: "warning", title: "Office server", message: e instanceof Error ? e.message : String(e) });
+  }
+  updateTray();
+}
+
+async function shareThisPc(): Promise<void> {
+  const r = await dialog.showMessageBox({
+    type: "question",
+    title: "Office server",
+    message: "Share this PC's folders with staff?",
+    detail:
+      "Staff open them from home through Office files in the Workspace app, only on laptops you approve in the CRM. " +
+      "You choose the folders next. Nothing can be deleted or renamed from outside, and every open, download and upload is logged. " +
+      "Keep this PC on (set Windows to never sleep) and the Workspace app running.",
+    buttons: ["Share folders", "Cancel"],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (r.response !== 0) return;
+  await officeAction(async () => {
+    await turnOnOfficeServer();
+    if (!officeServerStatus().folders.length) await addSharedFolder();
+  });
+}
+
+function officeServerMenu(): Electron.MenuItemConstructorOptions {
+  const s = officeServerStatus();
+  if (!s.on) {
+    return {
+      label: "Office server",
+      submenu: [
+        { label: "Share this PC's folders (owners)…", enabled: Boolean(currentPairing()), click: () => void shareThisPc() },
+        ...(s.error ? [{ label: s.error, enabled: false }] : []),
+      ],
+    };
+  }
+  return {
+    label: `Office server: ${s.online ? "sharing" : "offline"}`,
+    submenu: [
+      { label: s.online ? "Online: staff can connect" : s.error || "Connecting to the CRM…", enabled: false },
+      {
+        label: s.connected.length ? `Connected: ${s.connected.map((c) => c.userName).join(", ")}` : "Nobody connected",
+        enabled: false,
+      },
+      { type: "separator" },
+      ...s.folders.map((f) => ({
+        label: f.name,
+        submenu: [
+          { label: f.path, enabled: false },
+          { label: "Stop sharing this folder", click: () => void officeAction(() => removeSharedFolder(f.id)) },
+        ],
+      })),
+      { label: "Add a shared folder…", click: () => void officeAction(() => addSharedFolder()) },
+      { type: "separator" },
+      { label: "Stop sharing (turn off)", click: () => void officeAction(() => turnOffOfficeServer()) },
+    ],
+  };
 }
 
 // ---------------------------------------------------------------
@@ -1199,7 +1284,14 @@ function createWindow(): void {
     push();
   });
   // Save where you were before the tabs are destroyed.
-  win.on("close", () => {
+  win.on("close", (e) => {
+    // The office PC keeps sharing its folders from the tray when the window is closed.
+    if (officeServerStatus().on && !quitting) {
+      e.preventDefault();
+      win?.hide();
+      tray?.displayBalloon?.({ title: "Still sharing office files", content: "The Workspace app keeps running by the clock. Quit it from there." });
+      return;
+    }
     saveSessionNow();
     closing = true;
   });
@@ -1248,6 +1340,9 @@ app.whenReady().then(() => {
   loadPairing();
 
   wireIpc();
+  wireOfficeClientIpc();
+  wireOfficeServerIpc();
+  clearOpenedCopies();
   createWindow();
   // Reopen last time's tabs and job (not in smoke runs; a job link wins over the saved job).
   if (SMOKE_DIR) sessionRestored = true;
@@ -1274,6 +1369,7 @@ app.whenReady().then(() => {
     updater.start();
     installCliShim();
   }
+  if (!SMOKE_DIR && currentPairing()) resumeOfficeServer(() => updateTray());
   appReady = true;
   for (const c of [...(startCli ? [startCli] : []), ...pendingCli.splice(0)]) void runCli(c);
 });
@@ -1301,6 +1397,8 @@ app.on("before-quit", (e) => {
     }
   }
   updater?.stop();
+  stopOfficeServerForQuit();
+  clearOpenedCopies();
   const done = () => {
     queue?.close();
     // "Later" on an update: install it now that the app is closing.

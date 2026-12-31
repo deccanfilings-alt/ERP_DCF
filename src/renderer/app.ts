@@ -77,6 +77,7 @@ const ICONS: Record<string, string> = {
   sidebar: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
   "sidebar-open": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M13 10l2 2-2 2"/>',
   "chevron-down": '<path d="m6 9 6 6 6-6"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   coffee: '<path d="M17 8h1a3 3 0 0 1 0 6h-1"/><path d="M3 8h14v6a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5z"/><path d="M7 2v2M11 2v2M15 2v2"/>',
   play: '<path d="M7 4v16l13-8z"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
@@ -659,6 +660,7 @@ $("job-none").addEventListener("click", () => void bridge.invoke("job:set", { wo
 const activeId = () => state?.activeTabId ?? null;
 const activeTab = () => state?.tabs.find((x) => x.id === activeId()) ?? null;
 $("break").addEventListener("click", () => void bridge.invoke("break:toggle"));
+$("office").addEventListener("click", () => void bridge.invoke("office:open"));
 $("tab-new").addEventListener("click", () => void bridge.invoke("tab:new"));
 $("back").addEventListener("click", () => void bridge.invoke("tab:back", { id: activeId() }));
 $("forward").addEventListener("click", () => void bridge.invoke("tab:forward", { id: activeId() }));
