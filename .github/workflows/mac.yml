@@ -1,0 +1,37 @@
+# Builds the Mac app (one "universal" app for Apple-chip and Intel Macs) on
+# GitHub's macOS machines, and attaches it to a GitHub release for the tag.
+# Run it by pushing a tag: git tag mac-v0.1.19 && git push origin mac-v0.1.19
+# Not signed with a paid Apple certificate (ad-hoc only): on first launch
+# macOS asks once (System Settings -> Privacy & Security -> Open Anyway).
+name: Mac app
+
+on:
+  push:
+    tags: ["mac-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist:mac
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release/DF-Workspace-*-mac.dmg
+          body: "Deccan Filings Workspace for Mac (Apple-chip and Intel). First launch: System Settings -> Privacy & Security -> Open Anyway."
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-app
+          path: release/DF-Workspace-*-mac.dmg

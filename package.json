@@ -1,7 +1,7 @@
 {
   "name": "df-workspace",
   "productName": "Deccan Filings Workspace",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "private": true,
   "description": "Deccan Filings Workspace: the CRM and government portals side by side, with time logged per job.",
   "author": "Deccan Filings",
@@ -14,7 +14,8 @@
     "lint": "eslint src test",
     "test": "vitest run",
     "dist": "npm run build && electron-builder --win nsis --publish never",
-    "build:extension": "node scripts/build-extension.mjs"
+    "build:extension": "node scripts/build-extension.mjs",
+    "dist:mac": "npm run build && electron-builder --mac --universal --publish never"
   },
   "build": {
     "appId": "com.deccanfilings.workspace",
@@ -59,7 +60,27 @@
           "dfworkspace"
         ]
       }
-    ]
+    ],
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.business",
+      "artifactName": "DF-Workspace-${version}-mac.${ext}",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Team Chat voice and video calls in the CRM use the microphone.",
+        "NSCameraUsageDescription": "Team Chat video calls in the CRM use the camera."
+      }
+    }
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

@@ -920,7 +920,9 @@ function updateTray(): void {
         ? [{ label: `Restart to update to ${updater.pendingVersion}`, click: () => restartToUpdate() }]
         : updater
           ? [{ label: updater.busyNow ? "Checking for updates..." : "Check for updates", enabled: !updater.busyNow, click: () => void checkFromTray() }]
-          : []),
+          : process.platform === "darwin"
+            ? [{ label: "Get the newest version…", click: () => void shell.openExternal(`${CRM_URL}/workspace`) }]
+            : []),
       { label: "Show", click: () => (win?.show(), win?.focus()) },
       { label: "Quit", click: () => app.quit() },
     ]),
@@ -961,6 +963,7 @@ async function shareThisPc(): Promise<void> {
 
 function officeServerMenu(): Electron.MenuItemConstructorOptions {
   const s = officeServerStatus();
+  if (!s.supported) return { label: "Office server (Windows PCs only)", enabled: false };
   if (!s.on) {
     return {
       label: "Office server",
@@ -1364,8 +1367,9 @@ app.whenReady().then(() => {
     void handleDeepLink(l);
   }
 
-  // Signed self-updates from the CRM (installed builds only).
-  if (!SMOKE_DIR) {
+  // Signed self-updates from the CRM (installed Windows builds only; Macs
+  // download the new version from the CRM's Workspace page).
+  if (!SMOKE_DIR && process.platform === "win32") {
     updater = new Updater({ ready: offerUpdate });
     updater.start();
     installCliShim();
