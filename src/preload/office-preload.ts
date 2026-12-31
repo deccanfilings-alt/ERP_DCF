@@ -15,9 +15,14 @@ const INVOKE = new Set([
   "office:pick-upload",
   "office:read-upload",
   "office:done-upload",
+  "office:host-status",
+  "office:host-start",
+  "office:host-add",
+  "office:host-remove",
+  "office:host-stop",
 ]);
 const SEND = new Set(["office-host:answer", "office-host:open", "office-host:in", "office-host:closed"]);
-const ON = new Set(["office-host:offer", "office-host:out", "office-host:drop"]);
+const ON = new Set(["office-host:offer", "office-host:out", "office-host:drop", "office:host-changed"]);
 
 contextBridge.exposeInMainWorld("officeBridge", {
   invoke(channel: string, arg?: Record<string, unknown>): Promise<unknown> {

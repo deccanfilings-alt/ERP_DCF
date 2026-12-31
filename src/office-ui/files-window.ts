@@ -36,12 +36,93 @@ function showMessage(text: string, action?: { label: string; run: () => void }):
   if (action) m.append(el("button", { className: "primary", textContent: action.label, onclick: action.run }));
   m.hidden = false;
   $("browser").hidden = true;
+  $("host").hidden = true;
 }
 
 function hideMessage(): void {
   $("message").hidden = true;
+  $("host").hidden = true;
   $("browser").hidden = false;
 }
+
+// ---- this PC as the office server (owners) ------------------------------------------
+
+interface HostStatus {
+  on: boolean;
+  online: boolean;
+  folders: { id: string; name: string; path: string }[];
+  connected: { userName: string; deviceName: string }[];
+  error: string | null;
+}
+
+let hostShown = false;
+
+function showHost(st: HostStatus, problem?: string): void {
+  hostShown = true;
+  $("message").hidden = true;
+  $("browser").hidden = true;
+  const h = $("host");
+  h.hidden = false;
+  const busy = (b: HTMLButtonElement, run: () => Promise<{ ok: boolean; error?: string; status: HostStatus }>) => async () => {
+    b.disabled = true;
+    const r = await run();
+    showHost(r.status, r.ok ? undefined : r.error);
+  };
+  if (!st.on) {
+    const go = el("button", { className: "primary", textContent: "Share this PC's folders" });
+    go.onclick = busy(go, () => bridge.invoke("office:host-start"));
+    h.replaceChildren(
+      el("h2", { textContent: "Make this PC the office server" }),
+      el("p", {
+        textContent:
+          "Staff then open the folders you choose from home, through Office files in the Workspace app, only on laptops you approve in the CRM. " +
+          "Nothing can be deleted or renamed from outside, and every open, download and upload is logged.",
+      }),
+      el("p", { textContent: "Do this on the office PC that has the files (not on your own laptop). Keep that PC on (Windows: never sleep) and the Workspace app running." }),
+      ...(problem || st.error ? [el("p", { className: "err", textContent: problem || st.error || "" })] : []),
+      el("div", { className: "row" }, go),
+    );
+    setStatus("Not sharing", "wait");
+    return;
+  }
+  const add = el("button", { className: "primary", textContent: "+ Add a shared folder…" });
+  add.onclick = busy(add, () => bridge.invoke("office:host-add"));
+  const stop = el("button", { textContent: "Stop sharing" });
+  stop.onclick = busy(stop, () => bridge.invoke("office:host-stop"));
+  h.replaceChildren(
+    el("h2", { textContent: "This PC is the office server" }),
+    el(
+      "p",
+      {},
+      el("span", { className: st.online ? "online" : "offline", textContent: st.online ? "● Online: staff can connect" : `● Offline: ${st.error || "connecting to the CRM…"}` }),
+    ),
+    el("p", {
+      textContent: st.connected.length ? `Connected now: ${st.connected.map((c) => `${c.userName} (${c.deviceName})`).join(", ")}` : "Nobody connected right now.",
+    }),
+    st.folders.length
+      ? el(
+          "ul",
+          {},
+          ...st.folders.map((f) => {
+            const rm = el("button", { textContent: "Stop sharing this" });
+            rm.onclick = busy(rm, () => bridge.invoke("office:host-remove", { id: f.id }));
+            return el("li", {}, el("span", { textContent: "📁" }), el("b", { textContent: f.name }), el("span", { className: "fpath", textContent: f.path }), rm);
+          }),
+        )
+      : el("p", { className: "err", textContent: "No folders shared yet: add one." }),
+    ...(problem ? [el("p", { className: "err", textContent: problem })] : []),
+    el("div", { className: "row" }, add, stop),
+    el("p", {
+      className: "muted",
+      textContent: "Next, in the CRM → Office files: tick who sees each folder, and approve staff laptops. You can close this window: sharing carries on from the icon by the clock.",
+    }),
+  );
+  setStatus(st.online ? "Sharing" : "Offline", st.online ? "ok" : "bad");
+}
+
+bridge.on("office:host-changed", (st) => {
+  if (hostShown) showHost(st as HostStatus);
+});
 
 const when = (ms: number) => new Date(ms).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
 
@@ -51,7 +132,7 @@ interface Status {
   unpaired?: boolean;
   error?: string;
   ready?: boolean;
-  me?: { name: string; role: string; approved: boolean };
+  me?: { name: string; role: string; approved: boolean; can_host?: boolean };
   server?: { name: string; online: boolean } | null;
   is_server?: boolean;
   folders?: FolderInfo[];
@@ -133,18 +214,25 @@ function onMessage(m: MessageEvent): void {
 
 async function start(): Promise<void> {
   disconnect(null);
+  hostShown = false;
   setStatus("Checking…", "wait");
   showMessage("Checking with the CRM…");
   const s = await bridge.invoke<Status>("office:status");
+  const host = await bridge.invoke<HostStatus>("office:host-status");
+  // This PC shares (or was sharing): its own panel.
+  if (host.on || s.is_server) return showHost(host);
   if (s.unpaired) return void (setStatus("Not paired", "bad"), showMessage("Pair this app with the CRM first: click your name at the top right → Pair."));
   if (s.ready === false) return void (setStatus("Not set up", "bad"), showMessage("Office files aren't set up in the CRM yet (it needs a database update). Ask the admin."));
   if (s.error) return void (setStatus("Offline", "bad"), showMessage(s.error, { label: "Try again", run: () => void start() }));
-  if (s.is_server) return void (setStatus("This is the office PC", "ok"), showMessage("This PC is the office server: it shares its folders. Open Office files on another laptop."));
   if (!s.me?.approved) {
     setStatus("Not approved", "bad");
     return showMessage("This laptop isn't approved for office files yet. Ask an owner or Team Leader to approve it in the CRM: Office files → Laptops.", { label: "Check again", run: () => void start() });
   }
-  if (!s.server) return void (setStatus("No office PC", "bad"), showMessage("No office PC is sharing folders yet. Ask an owner."));
+  if (!s.server) {
+    // An owner on the PC with the files: offer to share from here.
+    if (s.me?.can_host) return showHost(host);
+    return void (setStatus("No office PC", "bad"), showMessage("No office PC is sharing folders yet. Ask an owner."));
+  }
   if (!s.server.online) {
     setStatus("Office PC offline", "bad");
     return showMessage("The office PC is off, asleep, or not connected to the internet right now.", { label: "Try again", run: () => void start() });

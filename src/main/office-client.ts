@@ -10,6 +10,21 @@ import { randomBytes } from "node:crypto";
 import { BrowserWindow, app, dialog, ipcMain, shell, type IpcMainInvokeEvent } from "electron";
 import { currentPairing, officeCall } from "./crm";
 import { CHUNK, cleanFileName } from "../shared/office-protocol";
+import { addSharedFolder, officeServerStatus, removeSharedFolder, turnOffOfficeServer, turnOnOfficeServer } from "./office-server";
+
+/** The office PC's sharing changed: the window redraws its panel. */
+export function officeServerChanged(): void {
+  if (win && !win.isDestroyed()) win.webContents.send("office:host-changed", officeServerStatus());
+}
+
+async function tryIt(fn: () => Promise<unknown>): Promise<{ ok: boolean; error?: string; status: ReturnType<typeof officeServerStatus> }> {
+  try {
+    await fn();
+    return { ok: true, status: officeServerStatus() };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e), status: officeServerStatus() };
+  }
+}
 
 let win: BrowserWindow | null = null;
 let nextHandle = 1;
@@ -85,6 +100,18 @@ async function json(res: Response): Promise<Record<string, unknown>> {
 }
 
 export function wireOfficeClientIpc(): void {
+  // ---- this PC as the office server (owners) -----------------------------------
+  handle("office:host-status", async () => officeServerStatus());
+  handle("office:host-start", async () =>
+    tryIt(async () => {
+      await turnOnOfficeServer();
+      if (!officeServerStatus().folders.length) await addSharedFolder(win ?? undefined);
+    }),
+  );
+  handle("office:host-add", async () => tryIt(() => addSharedFolder(win ?? undefined)));
+  handle("office:host-remove", async ({ id }) => tryIt(() => removeSharedFolder(String(id))));
+  handle("office:host-stop", async () => tryIt(() => turnOffOfficeServer()));
+
   handle("office:status", async () => {
     if (!currentPairing()) return { unpaired: true };
     try {
