@@ -55,10 +55,11 @@ import { Updater, type CheckResult } from "./updater";
 import { compareVersions } from "../shared/update";
 import { isSafeReplyPath, parseCliRequest, shimContent, type CliReply, type CliRequest } from "../shared/cli";
 import { autoInstallReason, hourInIndia } from "../shared/update-timing";
-import { clearOpenedCopies, openOfficeFiles, wireOfficeClientIpc } from "./office-client";
+import { clearOpenedCopies, officeServerChanged, openOfficeFiles, wireOfficeClientIpc } from "./office-client";
 import {
   addSharedFolder,
   officeServerStatus,
+  onOfficeServerChange,
   removeSharedFolder,
   resumeOfficeServer,
   stopOfficeServerForQuit,
@@ -1369,7 +1370,11 @@ app.whenReady().then(() => {
     updater.start();
     installCliShim();
   }
-  if (!SMOKE_DIR && currentPairing()) resumeOfficeServer(() => updateTray());
+  onOfficeServerChange(() => {
+    updateTray();
+    officeServerChanged();
+  });
+  if (!SMOKE_DIR && currentPairing()) resumeOfficeServer();
   appReady = true;
   for (const c of [...(startCli ? [startCli] : []), ...pendingCli.splice(0)]) void runCli(c);
 });

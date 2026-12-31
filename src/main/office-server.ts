@@ -93,9 +93,13 @@ async function errorText(res: Response, fallback: string): Promise<string> {
 
 // ---- turning it on and off -------------------------------------------------
 
+/** Called whenever sharing changes (the tray menu and the Office files window redraw). */
+export function onOfficeServerChange(fn: () => void): void {
+  onChange = fn;
+}
+
 /** On start-up: carry on sharing if this PC was the office server. */
-export function resumeOfficeServer(changed: () => void): void {
-  onChange = changed;
+export function resumeOfficeServer(): void {
   config = load();
   if (config) start();
 }
