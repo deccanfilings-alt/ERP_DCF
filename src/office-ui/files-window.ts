@@ -48,6 +48,7 @@ function hideMessage(): void {
 // ---- this PC as the office server (owners) ------------------------------------------
 
 interface HostStatus {
+  supported?: boolean;
   on: boolean;
   online: boolean;
   folders: { id: string; name: string; path: string }[];
@@ -230,7 +231,7 @@ async function start(): Promise<void> {
   }
   if (!s.server) {
     // An owner on the PC with the files: offer to share from here.
-    if (s.me?.can_host) return showHost(host);
+    if (s.me?.can_host && host.supported !== false) return showHost(host);
     return void (setStatus("No office PC", "bad"), showMessage("No office PC is sharing folders yet. Ask an owner."));
   }
   if (!s.server.online) {

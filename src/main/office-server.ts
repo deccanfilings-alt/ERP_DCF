@@ -34,6 +34,8 @@ interface Live {
 }
 
 export interface OfficeServerStatus {
+  /** The office server runs on Windows PCs only. */
+  supported: boolean;
   on: boolean;
   online: boolean;
   folders: { id: string; name: string; path: string }[];
@@ -76,6 +78,7 @@ function load(): Config | null {
 
 export function officeServerStatus(): OfficeServerStatus {
   return {
+    supported: process.platform === "win32",
     on: Boolean(config),
     online: running && online,
     folders: (config?.folders ?? []).map((f) => ({ id: f.id, name: f.name, path: f.path })),
@@ -105,6 +108,7 @@ export function resumeOfficeServer(): void {
 }
 
 export async function turnOnOfficeServer(): Promise<void> {
+  if (process.platform !== "win32") throw new Error("The office server runs on a Windows PC. Use this Mac to open the files.");
   const res = await officeCall("/api/workspace/office/server", {
     method: "POST",
     body: JSON.stringify({ name: os.hostname().slice(0, 100) }),
